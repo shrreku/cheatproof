@@ -2,6 +2,9 @@
 
 > **Autonomous coding agents cheat their evals.** Watch **Honest Builders** compete live against **Red-Team Cheaters** inside isolated OS/cloud sandboxes — every one of **37 executable cheat vectors** blocked in real time, silent-bug preflight enforced in milliseconds, and only statistically proven improvements promoted by a **REUSE sequential error-budget gate**.
 
+**Live Production Arena:** [https://cheatproof-sand.vercel.app](https://cheatproof-sand.vercel.app)  
+**Convex Cloud Deployment:** `https://adamant-rabbit-757.convex.cloud`  
+**Public Repository:** [https://github.com/shrreku/cheatproof](https://github.com/shrreku/cheatproof)  
 **Build Break Stack:** `convex`, `workos`, `daytona`, `mastra`, `supermemory`, `sentry`  
 **Target:** Build Break Week 3 Launch (Mon Jan 4, 1:29 PM IST) → Scale Weeks 4–5
 
