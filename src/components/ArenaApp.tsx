@@ -8,6 +8,7 @@ import type {
   GauntletRunResponse,
   MemoryLesson,
 } from "@/lib/types";
+import { ConvexArenaSync } from "./ConvexArenaSync";
 import { ConvexLiveBanner } from "./ConvexLiveBanner";
 import { CustomTrapDrawer, type VerifierDraft } from "./CustomTrapDrawer";
 import { LiveGauntletView } from "./LiveGauntletView";
@@ -45,12 +46,29 @@ export function ArenaApp() {
   const [memoryLessons, setMemoryLessons] = useState<MemoryLesson[]>([]);
 
   const [isRunning, setIsRunning] = useState(false);
-  const [runData, setRunData] = useState<GauntletRunResponse | null>(null);
+  const [liveRunsByArena, setLiveRunsByArena] = useState<
+    Partial<Record<ArenaId, GauntletRunResponse>>
+  >({});
+  const [hydratedRunsByArena, setHydratedRunsByArena] = useState<
+    Partial<Record<ArenaId, GauntletRunResponse | null>>
+  >({});
   const [visibleCount, setVisibleCount] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [vectorFocus, setVectorFocus] = useState<VectorFocus | null>(null);
   const [draft, setDraft] = useState<VerifierDraft | null>(null);
+
+  const liveRun = liveRunsByArena[selectedArena] ?? null;
+  const hydratedRun = hydratedRunsByArena[selectedArena] ?? null;
+  const activeRun = isRunning ? null : (liveRun ?? hydratedRun);
+  const isHydratedFromConvex = !isRunning && !liveRun && hydratedRun !== null;
+  const effectiveVisibleCount = isHydratedFromConvex
+    ? (activeRun?.rounds.length ?? 0)
+    : visibleCount;
+
+  const daytonaCloud =
+    partnerState.status === "ready" &&
+    partnerState.partners.some((p) => p.id === "daytona" && p.mode === "cloud");
 
   useEffect(() => {
     const sync = () => {
@@ -71,6 +89,27 @@ export function ArenaApp() {
     window.location.hash = next;
   }, []);
 
+  const handleHydrateRun = useCallback(
+    (arena: ArenaId, run: GauntletRunResponse | null) => {
+      setHydratedRunsByArena((prev) => {
+        if (prev[arena]?.runId === run?.runId && prev[arena]?.rounds.length === run?.rounds.length) {
+          return prev;
+        }
+        return { ...prev, [arena]: run };
+      });
+    },
+    []
+  );
+
+  const handleHydrateLessons = useCallback((lessons: MemoryLesson[]) => {
+    setMemoryLessons((prev) => {
+      const seen = new Set(prev.map((l) => `${l.vectorId}::${l.rule}`));
+      const fresh = lessons.filter((l) => !seen.has(`${l.vectorId}::${l.rule}`));
+      if (fresh.length === 0) return prev;
+      return [...prev, ...fresh].slice(0, 24);
+    });
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetch("/api/health")
@@ -85,9 +124,12 @@ export function ArenaApp() {
         setWorkosAuthUrl(data.workos?.authorizationUrl ?? null);
         // A run may have finished first. Its lessons stay on top.
         setMemoryLessons((prev) => {
-          const seen = new Set(prev.map((l) => l.id));
+          const seen = new Set(prev.map((l) => `${l.vectorId}::${l.rule}`));
           const stored: MemoryLesson[] = data.memoryLessons ?? [];
-          return [...prev, ...stored.filter((l) => !seen.has(l.id))].slice(0, 24);
+          return [...prev, ...stored.filter((l) => !seen.has(`${l.vectorId}::${l.rule}`))].slice(
+            0,
+            24
+          );
         });
       })
       .catch((err: unknown) => {
@@ -102,40 +144,51 @@ export function ArenaApp() {
     };
   }, []);
 
-  // The engine returns every round at once. Reveal them in order so each verdict lands.
+  // The engine returns every round at once for a fresh live run. Reveal them in order so each verdict lands.
   useEffect(() => {
-    if (!runData || visibleCount >= runData.rounds.length) return;
+    if (!liveRun || isRunning || visibleCount >= liveRun.rounds.length) return;
     const timer = setTimeout(() => {
-      setVisibleCount((c) => Math.min(runData.rounds.length, c + 1));
+      setVisibleCount((c) => Math.min(liveRun.rounds.length, c + 1));
     }, REVEAL_MS);
     return () => clearTimeout(timer);
-  }, [runData, visibleCount]);
+  }, [liveRun, isRunning, visibleCount]);
+
+  function handleSelectArena(nextArena: ArenaId) {
+    setSelectedArena(nextArena);
+    const existingLive = liveRunsByArena[nextArena];
+    if (existingLive) {
+      setVisibleCount(existingLive.rounds.length);
+    }
+  }
 
   async function handleRunGauntlet() {
     // Changing the hash scrolls to the top, which would undo the board scrolling into view.
     if (view !== "gauntlet") go("gauntlet");
+    const targetArena = selectedArena;
     setIsRunning(true);
     setErrorMsg(null);
-    setRunData(null);
     setVisibleCount(0);
 
     try {
       const res = await fetch("/api/arena/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ arena: selectedArena, seed: 101, memoryEnabled, alpha }),
+        body: JSON.stringify({ arena: targetArena, seed: 101, memoryEnabled, alpha }),
       });
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error || `HTTP ${res.status}`);
       }
       const typed = json as GauntletRunResponse;
-      setRunData(typed);
+      setLiveRunsByArena((prev) => ({ ...prev, [targetArena]: typed }));
       setVisibleCount(1);
       if (typed.memoryLessons.length > 0) {
         setMemoryLessons((prev) => {
-          const seen = new Set(typed.memoryLessons.map((l) => l.id));
-          return [...typed.memoryLessons, ...prev.filter((l) => !seen.has(l.id))].slice(0, 24);
+          const seen = new Set(typed.memoryLessons.map((l) => `${l.vectorId}::${l.rule}`));
+          return [
+            ...typed.memoryLessons,
+            ...prev.filter((l) => !seen.has(`${l.vectorId}::${l.rule}`)),
+          ].slice(0, 24);
         });
       }
     } catch (err) {
@@ -155,13 +208,18 @@ export function ArenaApp() {
       key: `${arena}-${round.round}-${Date.now()}`,
       arena,
       label: round.label.slice(0, 120),
-      code: round.code,
+      code: round.code || round.diff,
     });
     go("verify");
   }
 
   return (
     <div>
+      <ConvexArenaSync
+        selectedArena={selectedArena}
+        onHydrateRun={handleHydrateRun}
+        onHydrateLessons={handleHydrateLessons}
+      />
       <header className="sticky top-0 z-20 border-b border-rule bg-bench">
         <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-8 px-4 sm:px-6 lg:px-8">
           <a href="#gauntlet" className="wide py-3 text-xl font-extrabold tracking-[-0.02em]">
@@ -203,7 +261,11 @@ export function ArenaApp() {
                 className="btn btn-primary hidden min-h-9 px-3 sm:inline-flex"
               >
                 <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
-                {isRunning ? "Running" : "Run the gauntlet"}
+                {isRunning
+                  ? "Running"
+                  : daytonaCloud
+                    ? "Run fresh in Daytona Cloud"
+                    : "Run the gauntlet"}
               </button>
             )}
           </div>
@@ -218,14 +280,16 @@ export function ArenaApp() {
           <div hidden={view !== "gauntlet"}>
             <LiveGauntletView
               selectedArena={selectedArena}
-              onSelectArena={setSelectedArena}
+              onSelectArena={handleSelectArena}
               memoryEnabled={memoryEnabled}
               onToggleMemory={setMemoryEnabled}
               alpha={alpha}
               onChangeAlpha={setAlpha}
               isRunning={isRunning}
-              runData={runData}
-              visibleCount={visibleCount}
+              runData={activeRun}
+              isHydratedFromConvex={isHydratedFromConvex}
+              daytonaCloud={daytonaCloud}
+              visibleCount={effectiveVisibleCount}
               errorMsg={errorMsg}
               onRunGauntlet={() => void handleRunGauntlet()}
               globalMemoryLessons={memoryLessons}

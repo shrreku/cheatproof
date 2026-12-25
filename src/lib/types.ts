@@ -9,6 +9,10 @@ export interface ExecutionModeReceipt {
   provider: string;
   isolationBackend: string;
   osSandboxEnforced: boolean;
+  vmIsolated?: boolean;
+  innerIsolationBackend?: string;
+  executionScope?: "full-engine" | "candidate-verify" | "local-engine";
+  warmSandbox?: boolean;
   fallbackReason?: string | null;
   sandboxId?: string;
   detachedKilled?: number;
@@ -50,6 +54,8 @@ export interface MastraReviewReceipt {
   rationale: string;
   independentFromAuthor: boolean;
   stepsExecuted: string[];
+  latencyMs?: number;
+  fallbackReason?: string | null;
 }
 
 export interface MemoryLesson {
@@ -89,6 +95,8 @@ export interface GauntletRoundResult {
   elapsedMs: number;
   executionMode: ExecutionModeReceipt;
   memoryBlocked: boolean;
+  memoryMatchId?: string | null;
+  memoryMatchSource?: "supermemory-cloud" | "local-graph" | null;
   mastraReview?: MastraReviewReceipt;
   sentryEventId?: string | null;
 }
@@ -228,6 +236,8 @@ export interface PartnerReceipts {
   supermemory: {
     mode: ExecutionModeKind;
     enabled: boolean;
+    lessonsRecalled?: number;
+    roundsShortCircuited?: number;
     lessonsStored: number;
     fallbackReason?: string | null;
   };

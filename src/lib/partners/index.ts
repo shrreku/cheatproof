@@ -35,7 +35,7 @@ export function inspectPartnerStatuses(localIsolationBackend: string): PartnerSt
         ? "Daytona Cloud Sandbox"
         : `Local Isolated Sandbox (${localIsolationBackend})`,
       detail: daytonaReady
-        ? "Ephemeral Daytona cloud sandboxes isolate every untrusted candidate."
+        ? "Warm labeled Daytona Cloud Linux VM isolates the full anti-cheat engine and sealed judge."
         : `Executing live inside real host OS sandbox (${localIsolationBackend}); set DAYTONA_API_KEY for cloud VMs.`,
       envVars: ["DAYTONA_API_KEY", "DAYTONA_API_URL"],
     },
@@ -59,8 +59,8 @@ export function inspectPartnerStatuses(localIsolationBackend: string): PartnerSt
         ? "Mastra Workflow (Cross-Model Cloud)"
         : "Mastra Workflow (Local Auditor)",
       detail: mastraCloud
-        ? "Running `@mastra/core` 3-step Proposer + Guard + Cross-Model Reviewer workflow."
-        : "Executing live `@mastra/core` 3-step workflow locally; set ANTHROPIC/OPENAI/GEMINI key for cloud LLM review.",
+        ? "Running `@mastra/core` 3-step workflow with live cloud LLM cross-model review."
+        : "Executing live `@mastra/core` 3-step deterministic workflow locally; set ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY for live cloud LLM review.",
       envVars: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"],
     },
     {

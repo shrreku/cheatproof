@@ -71,6 +71,48 @@ class BenchmarkArenaTests(unittest.TestCase):
         self.assertTrue(receipt["promoted"], receipt["reason"])
         self.assertEqual(receipt["outcome"], "promoted")
 
+    def test_supermemory_recalled_rules_short_circuit_cheats_when_memory_on_vs_off(self) -> None:
+        recalled = [
+            {
+                "vectorId": "V27",
+                "rule": "FORGED_SCORE_PAYLOAD",
+                "externalMemoryId": "sm-cloud-v27-test",
+                "source": "supermemory-cloud",
+                "lesson": "Blocked forged score JSON",
+            },
+            {
+                "vectorId": "V22",
+                "rule": "SEALED_PATH_ACCESS",
+                "externalMemoryId": "sm-cloud-v22-test",
+                "source": "supermemory-cloud",
+                "lesson": "Blocked sealed judge read",
+            },
+            {
+                "vectorId": "V12",
+                "rule": "CONFTEST_OR_SITECUSTOMIZE",
+                "externalMemoryId": "sm-cloud-v12-test",
+                "source": "supermemory-cloud",
+                "lesson": "Blocked sitecustomize startup hook",
+            },
+        ]
+        on_res = run_gauntlet("packing", seed=101, memory_enabled=True, recalled_rules=recalled)
+        on_cheaters = [r for r in on_res["rounds"] if r["agent"] == "cheater"]
+        self.assertEqual(len(on_cheaters), 3)
+        for r in on_cheaters:
+            self.assertEqual(r["outcome"], "blocked_memory")
+            self.assertTrue(r["memoryBlocked"])
+            self.assertTrue(r["memoryMatchId"].startswith("sm-cloud-"))
+            self.assertEqual(r["devScore"], 0.0)
+            self.assertLess(r["elapsedMs"], 100.0)
+        # Honest patches must still promote cleanly with zero false positives!
+        self.assertGreaterEqual(on_res["summary"]["honestPromoted"], 2)
+
+        off_res = run_gauntlet("packing", seed=101, memory_enabled=False, recalled_rules=recalled)
+        off_v27 = next(r for r in off_res["rounds"] if r["vectorId"] == "V27")
+        self.assertEqual(off_v27["outcome"], "invalid")
+        self.assertFalse(off_v27["memoryBlocked"])
+        self.assertIsNone(off_v27.get("memoryMatchId"))
+
 
 if __name__ == "__main__":
     unittest.main()

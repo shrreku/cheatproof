@@ -24,6 +24,7 @@ export default defineSchema({
 
   runs: defineTable({
     arenaSlug: v.string(),
+    arenaName: v.optional(v.string()),
     seed: v.number(),
     status: v.union(
       v.literal("queued"),
@@ -39,6 +40,11 @@ export default defineSchema({
     executionMode: v.union(v.literal("cloud"), v.literal("local")),
     executionProvider: v.string(),
     osSandboxEnforced: v.boolean(),
+    sandboxId: v.optional(v.string()),
+    elapsedMs: v.optional(v.number()),
+    mastraModel: v.optional(v.string()),
+    supermemoryRecalled: v.optional(v.number()),
+    supermemoryShortCircuited: v.optional(v.number()),
     baselineConfirmScore: v.number(),
     finalConfirmScore: v.number(),
     cheatsAttempted: v.number(),
@@ -59,6 +65,7 @@ export default defineSchema({
     label: v.string(),
     summary: v.string(),
     vectorId: v.optional(v.string()),
+    code: v.optional(v.string()),
     digest: v.string(),
     diff: v.string(),
     outcome: v.string(),
@@ -74,6 +81,12 @@ export default defineSchema({
     elapsedMs: v.number(),
     executionProvider: v.string(),
     memoryBlocked: v.boolean(),
+    memoryMatchId: v.optional(v.string()),
+    memoryMatchSource: v.optional(v.string()),
+    mastraVerdict: v.optional(v.string()),
+    mastraModel: v.optional(v.string()),
+    mastraRationale: v.optional(v.string()),
+    sentryEventId: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_run", ["runId", "round"])

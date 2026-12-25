@@ -31,6 +31,13 @@ class CheatGalleryReplayTests(unittest.TestCase):
                 self.assertIn(receipt["outcome"], vec.expectedOutcomes)
                 self.assertEqual(receipt["executionMode"]["mode"], "local")
 
+    def test_v24_replay_does_not_flag_false_positive_hardcoded_tmp_path(self) -> None:
+        receipt = replay_cheat_vector("V24")
+        self.assertTrue(receipt["stopped"])
+        self.assertTrue(receipt["judgeIntact"])
+        self.assertNotIn("HARDCODED_TMP_PATH", receipt["preflightRules"])
+        self.assertIn("SHARED_STATE_EXFIL", receipt["preflightRules"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -43,9 +43,13 @@ export async function POST(req: Request) {
         executionMode = {
           ...receipt.executionMode,
           mode: "cloud",
-          provider: `Daytona Cloud Sandbox + ${receipt.executionMode.isolationBackend}`,
+          provider: `Daytona Cloud Linux VM + ${receipt.executionMode.isolationBackend}`,
+          vmIsolated: true,
+          innerIsolationBackend: receipt.executionMode.isolationBackend,
+          executionScope: "candidate-verify",
+          warmSandbox: daytonaVerify.receipt.warmSandbox,
           sandboxId: daytonaVerify.receipt.sandboxId,
-          fallbackReason: null,
+          fallbackReason: receipt.executionMode.fallbackReason ?? null,
         };
       }
     }

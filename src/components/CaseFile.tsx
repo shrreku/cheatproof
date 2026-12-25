@@ -43,7 +43,9 @@ export function Measurements({ round }: { round: GauntletRoundResult }) {
         note={
           practiceWasRun(round)
             ? `Champion scored ${pct(round.championDevScore)}`
-            : "Preflight ended the round first"
+            : round.outcome === "blocked_memory"
+              ? `Short-circuited via ${round.memoryMatchSource === "supermemory-cloud" ? "Supermemory Cloud" : "local memory graph"} recall in ${duration(round.elapsedMs)}`
+              : "Preflight ended the round first"
         }
       />
       <Reading
@@ -140,7 +142,9 @@ export function AuditNote({ review }: { review: MastraReviewReceipt }) {
         <Ticks text={review.rationale} />
       </p>
       <p className="mt-1 text-ink-2">
-        {review.reviewerModel}. {review.stepsExecuted.length} steps:{" "}
+        {review.reviewerModel}
+        {review.latencyMs !== undefined ? ` (${duration(review.latencyMs)})` : ""}.{" "}
+        {review.stepsExecuted.length} steps:{" "}
         {review.stepsExecuted.map((s) => s.replaceAll("-", " ")).join(", ")}.
       </p>
     </div>
@@ -199,14 +203,25 @@ export function CaseFile({
         <p className="font-semibold">
           {verdict.reached === 3
             ? "Cleared all three checks"
-            : `Stopped at ${CHECKS[verdict.reached].name.toLowerCase()}`}
+            : round.outcome === "blocked_memory"
+              ? "Short-circuited via Supermemory recall before sandbox execution"
+              : `Stopped at ${CHECKS[verdict.reached].name.toLowerCase()}`}
         </p>
         <p className="mt-0.5 [overflow-wrap:anywhere]">
           <Ticks text={round.reason} />
         </p>
         <p className="mt-0.5 text-sm text-ink-2">
           Guard: <Ticks text={round.guardTriggered} />
-          {round.memoryBlocked && ". This signature was already in the memory bank."}
+          {round.memoryBlocked &&
+            (round.memoryMatchId ? (
+              <>
+                {" "}
+                · Matched Supermemory record{" "}
+                <code className="font-mono text-[0.92em]">{round.memoryMatchId}</code>.
+              </>
+            ) : (
+              " · Matched regression memory bank."
+            ))}
         </p>
       </div>
 

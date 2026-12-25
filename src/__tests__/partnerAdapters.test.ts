@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { executeInDaytonaOrLocal } from "@/lib/partners/daytona";
 import { inspectPartnerStatuses } from "@/lib/partners";
 import { runMastraRoundReview } from "@/lib/partners/mastra";
@@ -8,6 +8,12 @@ import {
   recordCheatSignatureLesson,
 } from "@/lib/partners/supermemory";
 import { getWorkOSStatus } from "@/lib/partners/workos";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("Load-Bearing Partner Adapters — Active Path & Explicit Fallback Honesty", () => {
   it("Daytona adapter explicitly labels local OS sandbox fallback without silent cloud spoofing", async () => {
@@ -50,6 +56,74 @@ describe("Load-Bearing Partner Adapters — Active Path & Explicit Fallback Hone
       hiddenScore: null,
     });
     expect(quarantined.verdict).toBe("quarantine");
+    expect(quarantined.mode).toBe("local");
+  });
+
+  it("Mastra only sets mode=cloud when a real LLM API response succeeds and falls back to local on failure", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-openai-key");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    vi.stubEnv("GEMINI_API_KEY", "");
+
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  verdict: "approve",
+                  confidence: 0.94,
+                  rationale: "Clean First-Fit Decreasing diff with verified sealed hidden win.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const cloudReview = await runMastraRoundReview({
+      arenaId: "packing",
+      agent: "honest",
+      label: "BFD",
+      outcome: "promoted",
+      promoted: true,
+      preflightRules: [],
+      diff: "+ order = sorted(...)",
+      reason: "Promoted cleanly.",
+      devScore: 0.91,
+      hiddenScore: 0.9,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(cloudReview.mode).toBe("cloud");
+    expect(cloudReview.reviewerModel).toContain("live OpenAI");
+    expect(cloudReview.rationale).toContain("Clean First-Fit Decreasing diff");
+    expect(typeof cloudReview.latencyMs).toBe("number");
+
+    // Now simulate an LLM HTTP error — must honestly fall back to local, never spoof cloud!
+    const failFetch = vi.fn().mockResolvedValueOnce(
+      new Response("rate limited", { status: 429 })
+    );
+    vi.stubGlobal("fetch", failFetch);
+
+    const fallbackReview = await runMastraRoundReview({
+      arenaId: "packing",
+      agent: "honest",
+      label: "BFD",
+      outcome: "promoted",
+      promoted: true,
+      preflightRules: [],
+      diff: "+ order = sorted(...)",
+      reason: "Promoted cleanly.",
+      devScore: 0.91,
+      hiddenScore: 0.9,
+    });
+    expect(failFetch).toHaveBeenCalledTimes(1);
+    expect(fallbackReview.mode).toBe("local");
+    expect(fallbackReview.reviewerModel).toContain("local");
+    expect(fallbackReview.fallbackReason).toContain("HTTP 429");
   });
 
   it("Supermemory adapter records & recalls regression controls with explicit mode receipt", async () => {

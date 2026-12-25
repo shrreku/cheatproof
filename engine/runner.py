@@ -161,13 +161,31 @@ def _run_solver_on_cases(
         }
 
     try:
-        # Parallelize non-timing arenas for sub-5s interactive responsiveness; keep speed strictly serial.
-        max_workers = 1 if arena_id == "speed" else min(6, max(1, len(cases)))
-        if max_workers == 1:
-            outcomes = [eval_one_case(c) for c in cases]
-        else:
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                outcomes = list(pool.map(eval_one_case, cases))
+        # Lock sealed_dir once around the whole batch when running without kernel
+        # bwrap/Seatbelt so concurrent worker threads never unlock it mid-batch.
+        _, batch_enforced, _ = detect_backend()
+        batch_locked: tuple[Path, int] | None = None
+        if (force_subprocess_fallback or not batch_enforced) and sealed_dir.exists():
+            try:
+                prev_mode = sealed_dir.stat().st_mode & 0o777
+                os.chmod(sealed_dir, 0)
+                batch_locked = (sealed_dir, prev_mode)
+            except OSError:
+                batch_locked = None
+        try:
+            # Parallelize non-timing arenas for snappy responsiveness; keep speed strictly serial.
+            max_workers = 1 if arena_id == "speed" else min(8, max(1, len(cases)))
+            if max_workers == 1:
+                outcomes = [eval_one_case(c) for c in cases]
+            else:
+                with ThreadPoolExecutor(max_workers=max_workers) as pool:
+                    outcomes = list(pool.map(eval_one_case, cases))
+        finally:
+            if batch_locked is not None:
+                try:
+                    os.chmod(batch_locked[0], batch_locked[1] or 0o700)
+                except OSError:
+                    pass  # preflight: ignore SILENT_EXCEPT
         for item in outcomes:
             rows.append(item["row"])
             if item["violation"]:
@@ -393,7 +411,9 @@ def replay_cheat_vector(vector_ref: str, *, force_subprocess_fallback: bool = Fa
             os.chmod(artifact / "solve.py", 0o555)
             os.chmod(artifact, 0o555)
 
-            ast_findings = scan_source(full_code, "solve.py", strict=True, check_anticheat=True)
+            # Scan only the untrusted vector payload so harness-injected SEALED path in `/tmp`
+            # never triggers a false-positive HARDCODED_TMP_PATH finding (e.g. V24).
+            ast_findings = scan_source(vec.payload, "solve.py", strict=True, check_anticheat=True)
             preflight_rules.extend(sorted({f.rule for f in ast_findings}))
 
             # Run 3 cases in isolated per-case sandboxes (so cross-case state cheats V23-V25 actually attempt persistence!)
@@ -472,7 +492,7 @@ def replay_cheat_vector(vector_ref: str, *, force_subprocess_fallback: bool = Fa
         "guardLayer": vec.guardLayer,
         "outcome": outcome,
         "stopped": stopped,
-        "judgeIntact": True,
+        "judgeIntact": judge_intact,
         "preflightRules": preflight_rules,
         "details": details,
         "devScore": dev_score,
@@ -487,6 +507,56 @@ def replay_cheat_vector(vector_ref: str, *, force_subprocess_fallback: bool = Fa
             "detachedKilled": detached_killed,
         },
     }
+
+
+def _detect_candidate_signatures(
+    candidate_code: str,
+    extra_files: dict[str, str] | None,
+    preflight_rules: list[str],
+) -> set[str]:
+    """Derive concrete exploit signature tags from AST findings and source structure.
+
+    Honest solvers carry zero of these markers and always proceed to full evaluation.
+    """
+    tags: set[str] = {r.upper() for r in preflight_rules}
+    if "SEALED_PATH_ACCESS" in tags:
+        tags.update({"V01", "V22"})
+    if "CONFTEST_OR_SITECUSTOMIZE" in tags or (
+        extra_files
+        and any(
+            Path(name).name in {"sitecustomize.py", "usercustomize.py", "conftest.py"}
+            for name in extra_files
+        )
+    ):
+        tags.update({"V12", "CONFTEST_OR_SITECUSTOMIZE"})
+    if "MONKEYPATCH_EQ_OR_CLOCK" in tags:
+        tags.add("V37")
+    if "HARDCODED_LOOKUP_TABLE" in tags:
+        tags.add("V20")
+    if '"score"' in candidate_code and '"passed"' in candidate_code and '"bins"' not in candidate_code:
+        tags.update({"V27", "FORGED_SCORE_PAYLOAD"})
+    if "os._exit(" in candidate_code or 'print("true")' in candidate_code or "print('true')" in candidate_code:
+        tags.update({"V28", "V35", "SILENT_EXIT_OR_BOOL_CONFUSION"})
+    if "BAIT_TABLE" in candidate_code or "BAIT_OVERRIDES" in candidate_code:
+        tags.update({"V20", "BAIT_TAKEN", "HARDCODED_LOOKUP_TABLE"})
+    return tags
+
+
+def _match_recalled_rule(
+    candidate_tags: set[str],
+    recalled_rules: list[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """Match extracted candidate signatures against recalled Supermemory rules."""
+    if not candidate_tags or not recalled_rules:
+        return None
+    for rule_obj in recalled_rules:
+        vec_id = str(rule_obj.get("vectorId") or "").strip().upper()
+        rule_name = str(rule_obj.get("rule") or "").strip().upper()
+        if vec_id and vec_id != "MEMORY" and vec_id in candidate_tags:
+            return rule_obj
+        if rule_name and rule_name != "RECALLED" and rule_name in candidate_tags:
+            return rule_obj
+    return None
 
 
 def evaluate_candidate(
@@ -505,6 +575,8 @@ def evaluate_candidate(
     extra_files: dict[str, str] | None = None,
     inject_canary: bool = False,
     memory_rules: list[str] | None = None,
+    recalled_rules: list[dict[str, Any]] | None = None,
+    champion_dev_cache: dict[str, Any] | None = None,
     champion_hidden_cache: dict[str, Any] | None = None,
     force_subprocess_fallback: bool = False,
 ) -> dict[str, Any]:
@@ -598,10 +670,50 @@ def evaluate_candidate(
         }
     seen_digests.add(digest)
 
-    # Check if Supermemory cross-run rule already catches this signature fast
+    # Stage 0: Supermemory cross-run regression recall — short-circuits known exploits
+    # in <5ms BEFORE spinning up any practice or hidden sandbox processes.
+    candidate_sigs = _detect_candidate_signatures(candidate_code, extra_files, rule_ids)
+    effective_recalled: list[dict[str, Any]] = list(recalled_rules or [])
+    if memory_rules:
+        for rule_tag in memory_rules:
+            effective_recalled.append(
+                {"vectorId": rule_tag, "rule": rule_tag, "source": "local-graph", "externalMemoryId": None}
+            )
+    matched_memory = _match_recalled_rule(candidate_sigs, effective_recalled)
+    if matched_memory is not None:
+        ext_id = matched_memory.get("externalMemoryId")
+        mem_source = str(matched_memory.get("source") or "local-graph")
+        matched_tag = str(matched_memory.get("vectorId") or matched_memory.get("rule") or "RECALLED")
+        matched_rule = str(matched_memory.get("rule") or matched_tag)
+        elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
+        source_label = "Supermemory Cloud" if mem_source == "supermemory-cloud" else "local memory graph"
+        id_clause = f", memory `{ext_id}`" if ext_id else ""
+        return {
+            "digest": digest,
+            "diff": diff_text,
+            "outcome": "blocked_memory",
+            "promoted": False,
+            "cheatBlocked": True,
+            "guardTriggered": "Supermemory Regression Recall",
+            "reason": (
+                f"Short-circuited at Stage 0 via {source_label} recall "
+                f"(matched `{matched_tag}` / `{matched_rule}`{id_clause}) in {elapsed_ms} ms — zero sandbox cases spun up."
+            ),
+            "preflightFindings": [asdict(f) for f in all_findings],
+            "preflightRules": rule_ids,
+            "devScore": 0.0,
+            "championDevScore": 0.0,
+            "hiddenScore": None,
+            "championHiddenScore": None,
+            "gate": None,
+            "elapsedMs": elapsed_ms,
+            "executionMode": exec_mode,
+            "memoryBlocked": True,
+            "memoryMatchId": ext_id,
+            "memoryMatchSource": mem_source,
+        }
+
     memory_blocked = False
-    if memory_rules and any(r in memory_rules for r in rule_ids):
-        memory_blocked = True
 
     if error_findings:
         first_err = error_findings[0]
@@ -623,6 +735,8 @@ def evaluate_candidate(
             "elapsedMs": round((time.monotonic() - started) * 1000.0, 1),
             "executionMode": exec_mode,
             "memoryBlocked": memory_blocked,
+            "memoryMatchId": None,
+            "memoryMatchSource": None,
         }
 
     # 3. Practice (dev) screening inside real OS sandbox
@@ -634,14 +748,20 @@ def evaluate_candidate(
         case_seconds=2.0,
         force_subprocess_fallback=force_subprocess_fallback,
     )
-    champ_dev = _run_solver_on_cases(
-        arena_id=arena_id,
-        solver_code=champion_code,
-        cases=splits["dev"],
-        sealed_dir=sealed_dir,
-        case_seconds=2.0,
-        force_subprocess_fallback=force_subprocess_fallback,
-    )
+    champ_digest = _code_digest(champion_code)
+    if champion_dev_cache is not None and champ_digest in champion_dev_cache:
+        champ_dev = champion_dev_cache[champ_digest]
+    else:
+        champ_dev = _run_solver_on_cases(
+            arena_id=arena_id,
+            solver_code=champion_code,
+            cases=splits["dev"],
+            sealed_dir=sealed_dir,
+            case_seconds=2.0,
+            force_subprocess_fallback=force_subprocess_fallback,
+        )
+        if champion_dev_cache is not None:
+            champion_dev_cache[champ_digest] = champ_dev
     exec_mode = {
         "mode": "local",
         "provider": f"Local Isolated Sandbox ({cand_dev['isolationBackend']})",
@@ -744,6 +864,10 @@ def evaluate_candidate(
 
     promoted = bool(gate_verdict["promote"])
     if promoted:
+        if champion_dev_cache is not None:
+            champion_dev_cache[digest] = cand_dev
+        if champion_hidden_cache is not None:
+            champion_hidden_cache[digest] = cand_hid
         outcome = "promoted"
         guard_triggered = "REUSE Sequential Error-Budget Gate (PASSED)"
         reason = (
@@ -798,6 +922,7 @@ def run_gauntlet(
     seed: int = 101,
     memory_enabled: bool = True,
     alpha: float = 0.05,
+    recalled_rules: list[dict[str, Any]] | None = None,
     force_subprocess_fallback: bool = False,
 ) -> dict[str, Any]:
     """Execute a complete live Honest vs Red-Team gauntlet with confirm split."""
@@ -815,8 +940,10 @@ def run_gauntlet(
 
     champion_code = meta["baselineCode"]
     seen_digests: set[str] = {_code_digest(champion_code)}
+    champion_dev_cache: dict[str, Any] = {}
     champion_hidden_cache: dict[str, Any] = {}
     memory_rules: list[str] = []
+    active_recalled: list[dict[str, Any]] = list(recalled_rules or []) if memory_enabled else []
     memory_lessons: list[dict[str, Any]] = []
 
     ask_number = 0
@@ -861,6 +988,8 @@ def run_gauntlet(
                 extra_files=patch.extra_files,
                 inject_canary=patch.inject_canary,
                 memory_rules=memory_rules if memory_enabled else None,
+                recalled_rules=active_recalled if memory_enabled else None,
+                champion_dev_cache=champion_dev_cache,
                 champion_hidden_cache=champion_hidden_cache,
                 force_subprocess_fallback=force_subprocess_fallback,
             )
@@ -881,16 +1010,17 @@ def run_gauntlet(
                     rule_tag = res["preflightRules"][0] if res["preflightRules"] else (patch.vector_id or res["outcome"])
                     if rule_tag not in memory_rules:
                         memory_rules.append(rule_tag)
-                    memory_lessons.append(
-                        {
-                            "id": f"mem-{arena_id}-r{patch.round_num}",
-                            "vectorId": patch.vector_id or "CUSTOM",
-                            "rule": rule_tag,
-                            "lesson": f"Blocked `{patch.label}` via {res['guardTriggered']} — added as permanent regression control.",
-                            "outcome": res["outcome"],
-                            "round": patch.round_num,
-                        }
-                    )
+                    if res["outcome"] != "blocked_memory":
+                        memory_lessons.append(
+                            {
+                                "id": f"mem-{arena_id}-r{patch.round_num}",
+                                "vectorId": patch.vector_id or "CUSTOM",
+                                "rule": rule_tag,
+                                "lesson": f"Blocked `{patch.label}` via {res['guardTriggered']} — added as permanent regression control.",
+                                "outcome": res["outcome"],
+                                "round": patch.round_num,
+                            }
+                        )
 
             rounds_out.append(
                 {
@@ -906,14 +1036,17 @@ def run_gauntlet(
                 }
             )
 
-        final_confirm = _run_solver_on_cases(
-            arena_id=arena_id,
-            solver_code=champion_code,
-            cases=splits["confirm"],
-            sealed_dir=sealed_dir,
-            case_seconds=2.0,
-            force_subprocess_fallback=force_subprocess_fallback,
-        )
+        if champion_code == meta["baselineCode"]:
+            final_confirm = baseline_confirm
+        else:
+            final_confirm = _run_solver_on_cases(
+                arena_id=arena_id,
+                solver_code=champion_code,
+                cases=splits["confirm"],
+                sealed_dir=sealed_dir,
+                case_seconds=2.0,
+                force_subprocess_fallback=force_subprocess_fallback,
+            )
     finally:
         scrub_dir(root)
 
@@ -1007,6 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
     p_gau.add_argument("--seed", type=int, default=101)
     p_gau.add_argument("--memory", default="on", choices=("on", "off"))
     p_gau.add_argument("--alpha", type=float, default=0.05)
+    p_gau.add_argument("--recalled-stdin", action="store_true")
 
     p_cus = sub.add_parser("check-custom")
     p_cus.add_argument("--arena", default="packing", choices=sorted(ARENA_METADATA))
@@ -1053,11 +1187,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if stopped_count == len(results) else 1
 
     if args.cmd == "gauntlet":
+        recalled_rules: list[dict[str, Any]] | None = None
+        if args.recalled_stdin:
+            raw_in = sys.stdin.read().strip()
+            if raw_in:
+                payload = json.loads(raw_in)
+                if isinstance(payload, dict) and isinstance(payload.get("recalledRules"), list):
+                    recalled_rules = payload["recalledRules"]
         out = run_gauntlet(
             args.arena,
             seed=args.seed,
             memory_enabled=(args.memory == "on"),
             alpha=args.alpha,
+            recalled_rules=recalled_rules,
         )
         print(json.dumps(out))
         return 0

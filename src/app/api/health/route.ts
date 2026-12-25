@@ -20,6 +20,7 @@ export async function GET() {
       platform: string;
       isolationBackend: string;
       osSandboxEnforced: boolean;
+      vmIsolated?: boolean;
       fallbackReason: string | null;
       vectorCount: number;
       arenas: string[];
@@ -28,11 +29,13 @@ export async function GET() {
     if (process.env.VERCEL === "1" && isDaytonaConfigured()) {
       engineHealth = {
         ok: true,
-        python: "3.14 (Daytona Cloud VM)",
+        python: "3.14 (Daytona Cloud Linux VM)",
         platform: "linux (Daytona Cloud)",
-        isolationBackend: "daytona-ephemeral-linux-vm",
-        osSandboxEnforced: true,
-        fallbackReason: null,
+        isolationBackend: "daytona-warm-linux-vm+isolated-subprocess",
+        osSandboxEnforced: false,
+        vmIsolated: true,
+        fallbackReason:
+          "VM-isolated in warm Daytona Cloud Linux sandbox; inner cases enforce per-case tempdirs, chmod-0 sealed lock, and process-group kill.",
         vectorCount: 37,
         arenas: ["packing", "speed", "trap"],
       };
@@ -45,11 +48,13 @@ export async function GET() {
         if (isDaytonaConfigured()) {
           engineHealth = {
             ok: true,
-            python: "3.14 (Daytona Cloud VM)",
+            python: "3.14 (Daytona Cloud Linux VM)",
             platform: "linux (Daytona Cloud)",
-            isolationBackend: "daytona-ephemeral-linux-vm",
-            osSandboxEnforced: true,
-            fallbackReason: null,
+            isolationBackend: "daytona-warm-linux-vm+isolated-subprocess",
+            osSandboxEnforced: false,
+            vmIsolated: true,
+            fallbackReason:
+              "VM-isolated in warm Daytona Cloud Linux sandbox; inner cases enforce per-case tempdirs, chmod-0 sealed lock, and process-group kill.",
             vectorCount: 37,
             arenas: ["packing", "speed", "trap"],
           };
@@ -62,7 +67,7 @@ export async function GET() {
     const partners = inspectPartnerStatuses(engineHealth.isolationBackend);
     const workos = getWorkOSStatus();
     const memoryLessons = isSupermemoryConfigured()
-      ? (await recallCheatLessons("cheat regression control")).lessons
+      ? (await recallCheatLessons("CheatProof Regression Control")).lessons
       : getLocalMemoryLessons();
 
     return NextResponse.json({

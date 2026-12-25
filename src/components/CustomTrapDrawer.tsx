@@ -7,7 +7,7 @@ import { CHECKS, verdictOf } from "@/lib/verdict";
 import { CaseFile } from "./CaseFile";
 import { GateLabels, GateTrack } from "./GateTrack";
 import { ARENAS } from "./LiveGauntletView";
-import { Choice, ErrorNote } from "./primitives";
+import { Choice, ErrorNote, ModeMark } from "./primitives";
 
 export interface VerifierDraft {
   key: string;
@@ -184,7 +184,9 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
   const [code, setCode] = useState(draft?.code ?? PRESETS[0].code);
   const [presetId, setPresetId] = useState<string | null>(draft ? null : PRESETS[0].id);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<GauntletRoundResult | null>(null);
+  const [result, setResult] = useState<
+    (GauntletRoundResult & { convexPersisted?: boolean; convexEventId?: string | null }) | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
 
   function loadPreset(preset: PresetTemplate) {
@@ -217,7 +219,9 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-      setResult(json as GauntletRoundResult);
+      setResult(
+        json as GauntletRoundResult & { convexPersisted?: boolean; convexEventId?: string | null }
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -315,7 +319,18 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
             )}
           </div>
           {result ? (
-            <CaseFile round={result} />
+            <>
+              {result.convexPersisted && (
+                <p className="flex items-center gap-2 text-sm text-ink-2">
+                  <ModeMark mode="cloud" />
+                  <span>
+                    Saved to Convex Cloud
+                    {result.convexEventId ? " and indexed in the live intercept log." : " standings."}
+                  </span>
+                </p>
+              )}
+              <CaseFile round={result} />
+            </>
           ) : (
             <dl className="space-y-4 px-1 text-[15px]">
               {CHECKS.map((c) => (

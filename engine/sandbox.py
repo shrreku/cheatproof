@@ -330,8 +330,9 @@ def run_sandboxed(
             if hidden_path.exists():
                 try:
                     prev_mode = hidden_path.stat().st_mode & 0o777
-                    os.chmod(hidden_path, 0)
-                    locked_hidden.append((hidden_path, prev_mode))
+                    if prev_mode != 0:
+                        os.chmod(hidden_path, 0)
+                        locked_hidden.append((hidden_path, prev_mode))
                 except OSError:
                     continue
 

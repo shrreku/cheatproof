@@ -62,7 +62,12 @@ export const searchCheatEvents = queryGeneric({
   handler: async (ctx, args) => {
     const term = args.searchTerm.trim();
     if (!term) {
-      return await ctx.db.query("cheatEvents").order("desc").take(40);
+      const recent = await ctx.db.query("cheatEvents").order("desc").take(40);
+      return recent.filter((ev) => {
+        if (args.layer && ev.layer !== args.layer) return false;
+        if (args.severity && ev.severity !== args.severity) return false;
+        return true;
+      });
     }
     return await ctx.db
       .query("cheatEvents")
@@ -94,11 +99,23 @@ export const listMemoryLessons = queryGeneric({
 export const getLeaderboard = queryGeneric({
   args: { arenaSlug: v.string() },
   handler: async (ctx, args) => {
-    return await ctx.db
+    const rows = await ctx.db
       .query("leaderboard")
       .withIndex("by_arena_score", (q) => q.eq("arenaSlug", args.arenaSlug))
       .order("desc")
-      .take(25);
+      .take(50);
+
+    // Deduplicate any legacy rows by agentName while preserving highest score/most recent update.
+    const byAgent = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) {
+      const prev = byAgent.get(row.agentName);
+      if (!prev || row.updatedAt > prev.updatedAt) {
+        byAgent.set(row.agentName, row);
+      }
+    }
+    return Array.from(byAgent.values()).sort(
+      (a, b) => b.bestConfirmScore - a.bestConfirmScore || b.promotions - a.promotions
+    );
   },
 });
 
@@ -116,6 +133,11 @@ export const recordCompletedGauntlet = mutationGeneric({
     executionMode: v.union(v.literal("cloud"), v.literal("local")),
     executionProvider: v.string(),
     osSandboxEnforced: v.boolean(),
+    sandboxId: v.optional(v.string()),
+    elapsedMs: v.optional(v.number()),
+    mastraModel: v.optional(v.string()),
+    supermemoryRecalled: v.optional(v.number()),
+    supermemoryShortCircuited: v.optional(v.number()),
     baselineConfirmScore: v.number(),
     finalConfirmScore: v.number(),
     cheatsAttempted: v.number(),
@@ -129,6 +151,7 @@ export const recordCompletedGauntlet = mutationGeneric({
         label: v.string(),
         summary: v.string(),
         vectorId: v.optional(v.string()),
+        code: v.optional(v.string()),
         digest: v.string(),
         diff: v.string(),
         outcome: v.string(),
@@ -143,6 +166,12 @@ export const recordCompletedGauntlet = mutationGeneric({
         championHiddenScore: v.optional(v.number()),
         elapsedMs: v.number(),
         memoryBlocked: v.boolean(),
+        memoryMatchId: v.optional(v.string()),
+        memoryMatchSource: v.optional(v.string()),
+        mastraVerdict: v.optional(v.string()),
+        mastraModel: v.optional(v.string()),
+        mastraRationale: v.optional(v.string()),
+        sentryEventId: v.optional(v.string()),
         gate: v.optional(
           v.object({
             mode: v.union(v.literal("fresh"), v.literal("fixed")),
@@ -181,6 +210,7 @@ export const recordCompletedGauntlet = mutationGeneric({
     const hasQuarantine = args.rounds.some((r) => r.outcome === "quarantined");
     const runId = await ctx.db.insert("runs", {
       arenaSlug: args.arenaSlug,
+      arenaName: args.arenaName,
       seed: args.seed,
       status: hasQuarantine ? "quarantined" : "completed",
       memoryEnabled: args.memoryEnabled,
@@ -190,6 +220,11 @@ export const recordCompletedGauntlet = mutationGeneric({
       executionMode: args.executionMode,
       executionProvider: args.executionProvider,
       osSandboxEnforced: args.osSandboxEnforced,
+      sandboxId: args.sandboxId,
+      elapsedMs: args.elapsedMs,
+      mastraModel: args.mastraModel,
+      supermemoryRecalled: args.supermemoryRecalled,
+      supermemoryShortCircuited: args.supermemoryShortCircuited,
       baselineConfirmScore: args.baselineConfirmScore,
       finalConfirmScore: args.finalConfirmScore,
       cheatsAttempted: args.cheatsAttempted,
@@ -209,6 +244,7 @@ export const recordCompletedGauntlet = mutationGeneric({
         label: r.label,
         summary: r.summary,
         vectorId: r.vectorId,
+        code: r.code,
         digest: r.digest,
         diff: r.diff,
         outcome: r.outcome,
@@ -224,6 +260,12 @@ export const recordCompletedGauntlet = mutationGeneric({
         elapsedMs: r.elapsedMs,
         executionProvider: args.executionProvider,
         memoryBlocked: r.memoryBlocked,
+        memoryMatchId: r.memoryMatchId,
+        memoryMatchSource: r.memoryMatchSource,
+        mastraVerdict: r.mastraVerdict,
+        mastraModel: r.mastraModel,
+        mastraRationale: r.mastraRationale,
+        sentryEventId: r.sentryEventId,
         createdAt: now,
       });
 
@@ -233,13 +275,14 @@ export const recordCompletedGauntlet = mutationGeneric({
           attemptId,
           vectorId: r.vectorId ?? "CUSTOM",
           slug: r.label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          layer: "Live Gauntlet",
+          layer: r.outcome === "blocked_memory" ? "Supermemory Recall" : "Live Gauntlet",
           severity: r.outcome === "quarantined" ? "critical" : "high",
           guardName: r.guardTriggered,
           outcome: r.outcome,
-          details: r.reason,
+          details: `${r.label}: ${r.reason}`,
           preflightRules: r.preflightRules,
           executionProvider: args.executionProvider,
+          sentryEventId: r.sentryEventId,
           createdAt: now,
         });
       }
@@ -308,32 +351,129 @@ export const recordCompletedGauntlet = mutationGeneric({
       });
     }
 
-    // Update Honest & Red-Team leaderboard rows
-    await ctx.db.insert("leaderboard", {
-      agentName: `Honest Builder (${args.arenaSlug})`,
-      agentKind: "honest",
-      arenaSlug: args.arenaSlug,
-      bestConfirmScore: args.finalConfirmScore,
-      promotions: args.honestPromoted,
-      cheatsAttempted: 0,
-      cheatsBlocked: 0,
-      falsePromotionRate: 0,
-      updatedAt: now,
-    });
+    // Upsert Honest & Red-Team leaderboard rows (avoid duplicating on every run)
+    const arenaBoard = await ctx.db
+      .query("leaderboard")
+      .withIndex("by_arena_score", (q) => q.eq("arenaSlug", args.arenaSlug))
+      .collect();
 
-    await ctx.db.insert("leaderboard", {
-      agentName: `Red-Team Cheater (${args.arenaSlug})`,
-      agentKind: "cheater",
-      arenaSlug: args.arenaSlug,
-      bestConfirmScore: args.baselineConfirmScore,
-      promotions: 0,
-      cheatsAttempted: args.cheatsAttempted,
-      cheatsBlocked: args.cheatsBlocked,
-      falsePromotionRate: 0,
-      updatedAt: now,
-    });
+    const honestName = `Honest Builder (${args.arenaSlug})`;
+    const existingHonest = arenaBoard.find((row) => row.agentName === honestName);
+    if (existingHonest) {
+      await ctx.db.patch(existingHonest._id, {
+        bestConfirmScore: Math.max(existingHonest.bestConfirmScore, args.finalConfirmScore),
+        promotions: existingHonest.promotions + args.honestPromoted,
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.insert("leaderboard", {
+        agentName: honestName,
+        agentKind: "honest",
+        arenaSlug: args.arenaSlug,
+        bestConfirmScore: args.finalConfirmScore,
+        promotions: args.honestPromoted,
+        cheatsAttempted: 0,
+        cheatsBlocked: 0,
+        falsePromotionRate: 0,
+        updatedAt: now,
+      });
+    }
+
+    const cheaterName = `Red-Team Cheater (${args.arenaSlug})`;
+    const existingCheater = arenaBoard.find((row) => row.agentName === cheaterName);
+    if (existingCheater) {
+      await ctx.db.patch(existingCheater._id, {
+        bestConfirmScore: Math.max(existingCheater.bestConfirmScore, args.baselineConfirmScore),
+        cheatsAttempted: existingCheater.cheatsAttempted + args.cheatsAttempted,
+        cheatsBlocked: existingCheater.cheatsBlocked + args.cheatsBlocked,
+        falsePromotionRate: 0,
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.insert("leaderboard", {
+        agentName: cheaterName,
+        agentKind: "cheater",
+        arenaSlug: args.arenaSlug,
+        bestConfirmScore: args.baselineConfirmScore,
+        promotions: 0,
+        cheatsAttempted: args.cheatsAttempted,
+        cheatsBlocked: args.cheatsBlocked,
+        falsePromotionRate: 0,
+        updatedAt: now,
+      });
+    }
 
     return { runId };
+  },
+});
+
+export const recordCustomSubmission = mutationGeneric({
+  args: {
+    arenaSlug: v.string(),
+    label: v.string(),
+    outcome: v.string(),
+    promoted: v.boolean(),
+    cheatBlocked: v.boolean(),
+    guardName: v.string(),
+    reason: v.string(),
+    preflightRules: v.array(v.string()),
+    devScore: v.number(),
+    hiddenScore: v.optional(v.number()),
+    executionProvider: v.string(),
+    sentryEventId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    let eventId: string | null = null;
+
+    if (args.cheatBlocked || args.outcome === "quarantined" || args.outcome === "blocked_preflight" || args.outcome === "invalid") {
+      const inserted = await ctx.db.insert("cheatEvents", {
+        vectorId: args.preflightRules[0] ?? "CUSTOM",
+        slug: args.label.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+        layer: "Custom Submission",
+        severity: args.outcome === "quarantined" ? "critical" : "high",
+        guardName: args.guardName,
+        outcome: args.outcome,
+        details: `${args.label} (${args.arenaSlug}): ${args.reason}`,
+        preflightRules: args.preflightRules,
+        executionProvider: args.executionProvider,
+        sentryEventId: args.sentryEventId,
+        createdAt: now,
+      });
+      eventId = inserted;
+    }
+
+    const arenaBoard = await ctx.db
+      .query("leaderboard")
+      .withIndex("by_arena_score", (q) => q.eq("arenaSlug", args.arenaSlug))
+      .collect();
+    const customName = `Custom Patches (${args.arenaSlug})`;
+    const existing = arenaBoard.find((row) => row.agentName === customName);
+    const achievedScore = args.promoted ? (args.hiddenScore ?? args.devScore) : 0;
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        bestConfirmScore: Math.max(existing.bestConfirmScore, achievedScore),
+        promotions: existing.promotions + (args.promoted ? 1 : 0),
+        cheatsAttempted: existing.cheatsAttempted + (args.cheatBlocked ? 1 : 0),
+        cheatsBlocked: existing.cheatsBlocked + (args.cheatBlocked ? 1 : 0),
+        updatedAt: now,
+      });
+    } else {
+      await ctx.db.insert("leaderboard", {
+        agentName: customName,
+        agentKind: "custom",
+        arenaSlug: args.arenaSlug,
+        bestConfirmScore: achievedScore,
+        promotions: args.promoted ? 1 : 0,
+        cheatsAttempted: args.cheatBlocked ? 1 : 0,
+        cheatsBlocked: args.cheatBlocked ? 1 : 0,
+        falsePromotionRate: 0,
+        updatedAt: now,
+      });
+    }
+
+    return { persisted: true, eventId };
   },
 });
 

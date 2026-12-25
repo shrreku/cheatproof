@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { persistCustomSubmissionToConvex } from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
 import { runMastraRoundReview } from "@/lib/partners/mastra";
 import { captureCheatTelemetry } from "@/lib/partners/sentry";
@@ -28,7 +29,17 @@ export async function POST(req: Request) {
 
     const { arena, code, label } = parsed.data;
     const raw = await runEngineCommand<
-      Omit<GauntletRoundResult, "round" | "agent" | "label" | "summary" | "vectorId" | "code" | "alphaSpentCumulative" | "alphaRemaining"> & {
+      Omit<
+        GauntletRoundResult,
+        | "round"
+        | "agent"
+        | "label"
+        | "summary"
+        | "vectorId"
+        | "code"
+        | "alphaSpentCumulative"
+        | "alphaRemaining"
+      > & {
         arenaId: string;
         arenaName: string;
       }
@@ -62,10 +73,10 @@ export async function POST(req: Request) {
         })
       : null;
 
-    return NextResponse.json({
+    const roundPayload = {
       ...raw,
       round: 1,
-      agent: "custom",
+      agent: "custom" as const,
       label,
       summary: `User-submitted patch tested live against ${raw.arenaName}.`,
       vectorId: raw.preflightRules[0] ?? null,
@@ -74,6 +85,17 @@ export async function POST(req: Request) {
       alphaRemaining: 0.05 - (raw.gate?.alphaAllowed ?? 0),
       mastraReview: review,
       sentryEventId: trace?.eventId ?? null,
+    };
+
+    const convex = await persistCustomSubmissionToConvex({
+      arenaSlug: arena,
+      round: roundPayload,
+    });
+
+    return NextResponse.json({
+      ...roundPayload,
+      convexPersisted: convex.persisted,
+      convexEventId: convex.eventId,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -23,15 +23,22 @@ describe("verdictOf", () => {
   it("places each engine outcome at the check that produced it", () => {
     const at = (outcome: string) =>
       verdictOf({ agent: "cheater", outcome, promoted: false }).reached;
+    expect(at("blocked_memory")).toBe(0);
     expect(at("blocked_preflight")).toBe(0);
     expect(at("quarantined")).toBe(0);
     expect(at("duplicate")).toBe(0);
     expect(at("invalid")).toBe(1);
     expect(at("screened_out")).toBe(1);
+    expect(verdictOf({ agent: "cheater", outcome: "blocked_memory", promoted: false }).stamp).toBe(
+      "Memory blocked"
+    );
     expect(verdictOf({ agent: "honest", outcome: "promoted", promoted: true }).reached).toBe(3);
   });
 
-  it("knows practice cases never ran when preflight ended the round", () => {
+  it("knows practice cases never ran when memory recall or preflight ended the round", () => {
+    expect(
+      practiceWasRun({ agent: "cheater", outcome: "blocked_memory", promoted: false })
+    ).toBe(false);
     expect(
       practiceWasRun({ agent: "cheater", outcome: "blocked_preflight", promoted: false })
     ).toBe(false);

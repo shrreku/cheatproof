@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { GauntletRoundResult, GauntletRunResponse } from "@/lib/types";
-import { budgetSpends, CHECKS, pct, verdictOf, type Tone } from "@/lib/verdict";
+import { budgetSpends, CHECKS, duration, pct, verdictOf, type Tone } from "@/lib/verdict";
 import { GateLabels, GateTrack } from "./GateTrack";
 
 const LIT_TEXT: Record<Tone, string> = {
@@ -48,10 +48,15 @@ function LaneRow({
             <span className="mr-2 text-scope-dim">{round.round}</span>
             {round.label}
           </span>
-          <span
-            className={`stamp-in wide shrink-0 text-[15px] font-bold ${LIT_TEXT[verdict.tone]}`}
-          >
-            {verdict.stamp}
+          <span className="flex shrink-0 items-baseline gap-2.5">
+            <span className="font-mono text-[12px] text-scope-dim">
+              {duration(round.elapsedMs)}
+            </span>
+            <span
+              className={`stamp-in wide text-[15px] font-bold ${LIT_TEXT[verdict.tone]}`}
+            >
+              {verdict.stamp}
+            </span>
           </span>
         </span>
         <GateTrack verdict={verdict} />

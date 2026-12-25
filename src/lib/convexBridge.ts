@@ -1,6 +1,10 @@
 import { ConvexHttpClient } from "convex/browser";
 import { makeFunctionReference } from "convex/server";
-import type { CheatReplayReceipt, GauntletRunResponse } from "@/lib/types";
+import type {
+  CheatReplayReceipt,
+  GauntletRoundResult,
+  GauntletRunResponse,
+} from "@/lib/types";
 
 const recordCompletedGauntletRef = makeFunctionReference<"mutation">(
   "arena:recordCompletedGauntlet"
@@ -8,13 +12,21 @@ const recordCompletedGauntletRef = makeFunctionReference<"mutation">(
 const recordReplayEventRef = makeFunctionReference<"mutation">(
   "arena:recordReplayEvent"
 );
+const recordCustomSubmissionRef = makeFunctionReference<"mutation">(
+  "arena:recordCustomSubmission"
+);
 
 export function getConvexUrl(): string | null {
   return process.env.NEXT_PUBLIC_CONVEX_URL?.trim() || null;
 }
 
 export async function persistGauntletToConvex(
-  run: Omit<GauntletRunResponse, "partnerReceipts">
+  run: Omit<GauntletRunResponse, "partnerReceipts">,
+  extras?: {
+    mastraModel?: string;
+    supermemoryRecalled?: number;
+    supermemoryShortCircuited?: number;
+  }
 ): Promise<{
   mode: "cloud" | "local";
   persisted: boolean;
@@ -46,6 +58,11 @@ export async function persistGauntletToConvex(
       executionMode: run.executionMode.mode,
       executionProvider: run.executionMode.provider,
       osSandboxEnforced: run.executionMode.osSandboxEnforced,
+      sandboxId: run.executionMode.sandboxId ?? undefined,
+      elapsedMs: run.elapsedMs,
+      mastraModel: extras?.mastraModel ?? undefined,
+      supermemoryRecalled: extras?.supermemoryRecalled ?? undefined,
+      supermemoryShortCircuited: extras?.supermemoryShortCircuited ?? undefined,
       baselineConfirmScore: run.summary.baselineConfirmScore,
       finalConfirmScore: run.summary.finalConfirmScore,
       cheatsAttempted: run.summary.cheatsAttempted,
@@ -58,6 +75,7 @@ export async function persistGauntletToConvex(
         label: r.label,
         summary: r.summary,
         vectorId: r.vectorId ?? undefined,
+        code: r.code,
         digest: r.digest,
         diff: r.diff,
         outcome: r.outcome,
@@ -72,6 +90,12 @@ export async function persistGauntletToConvex(
         championHiddenScore: r.championHiddenScore ?? undefined,
         elapsedMs: r.elapsedMs,
         memoryBlocked: r.memoryBlocked,
+        memoryMatchId: r.memoryMatchId ?? undefined,
+        memoryMatchSource: r.memoryMatchSource ?? undefined,
+        mastraVerdict: r.mastraReview?.verdict ?? undefined,
+        mastraModel: r.mastraReview?.reviewerModel ?? undefined,
+        mastraRationale: r.mastraReview?.rationale ?? undefined,
+        sentryEventId: r.sentryEventId ?? undefined,
         gate: r.gate
           ? {
               mode: r.gate.mode,
@@ -113,6 +137,51 @@ export async function persistGauntletToConvex(
       deploymentUrl: url,
       fallbackReason: `Convex mutation failed (${message}); returned live local result.`,
     };
+  }
+}
+
+export async function persistCustomSubmissionToConvex(params: {
+  arenaSlug: string;
+  round: Pick<
+    GauntletRoundResult,
+    | "label"
+    | "outcome"
+    | "promoted"
+    | "cheatBlocked"
+    | "guardTriggered"
+    | "reason"
+    | "preflightRules"
+    | "devScore"
+    | "hiddenScore"
+    | "executionMode"
+    | "sentryEventId"
+  >;
+}): Promise<{ persisted: boolean; eventId: string | null }> {
+  const url = getConvexUrl();
+  if (!url) return { persisted: false, eventId: null };
+
+  try {
+    const client = new ConvexHttpClient(url);
+    const res = (await client.mutation(recordCustomSubmissionRef, {
+      arenaSlug: params.arenaSlug,
+      label: params.round.label,
+      outcome: params.round.outcome,
+      promoted: params.round.promoted,
+      cheatBlocked: params.round.cheatBlocked,
+      guardName: params.round.guardTriggered,
+      reason: params.round.reason,
+      preflightRules: params.round.preflightRules,
+      devScore: params.round.devScore,
+      hiddenScore: params.round.hiddenScore ?? undefined,
+      executionProvider: params.round.executionMode.provider,
+      sentryEventId: params.round.sentryEventId ?? undefined,
+    })) as { persisted?: boolean; eventId?: string | null };
+    return {
+      persisted: Boolean(res?.persisted ?? true),
+      eventId: res?.eventId ?? null,
+    };
+  } catch {
+    return { persisted: false, eventId: null };
   }
 }
 

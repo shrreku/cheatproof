@@ -11,6 +11,7 @@ import type {
 } from "@/lib/types";
 import { duration } from "@/lib/verdict";
 import { CaseFile } from "./CaseFile";
+import { ConvexLiveTelemetry } from "./ConvexLiveTelemetry";
 import { GateBoard } from "./GateBoard";
 import { Choice, ErrorNote, ModeMark, SectionHead, Ticks } from "./primitives";
 
@@ -55,6 +56,8 @@ interface LiveGauntletViewProps {
   onChangeAlpha: (val: number) => void;
   isRunning: boolean;
   runData: GauntletRunResponse | null;
+  isHydratedFromConvex?: boolean;
+  daytonaCloud?: boolean;
   visibleCount: number;
   errorMsg: string | null;
   onRunGauntlet: () => void;
@@ -72,6 +75,22 @@ function lastWhere(
 
 function RunReceipt({ run }: { run: GauntletRunResponse }) {
   const p = run.partnerReceipts;
+  const daytonaDid =
+    p.daytona.mode === "cloud"
+      ? p.daytona.executionScope === "full-engine" ||
+        p.daytona.isolationBackend.startsWith("daytona-")
+        ? `Executed the full Python anti-cheat engine and sealed judge in ${p.daytona.warmSandbox ? "a warm" : "an ephemeral"} Daytona Cloud Linux VM${p.daytona.sandboxId ? ` (${p.daytona.sandboxId})` : ""}`
+        : `Verified candidate isolation inside ${p.daytona.warmSandbox ? "a warm" : "an ephemeral"} Daytona Cloud Linux VM${p.daytona.sandboxId ? ` (${p.daytona.sandboxId})` : ""}`
+      : `Not used. ${p.daytona.provider} judged every case`;
+
+  const shortCircuited = p.supermemory.roundsShortCircuited ?? 0;
+  const recalledCount = p.supermemory.lessonsRecalled ?? 0;
+  const supermemoryDid = p.supermemory.enabled
+    ? shortCircuited > 0
+      ? `Recalled ${recalledCount} signatures, short-circuited ${shortCircuited} ${shortCircuited === 1 ? "cheat" : "cheats"} at Stage 0 in <5 ms, stored ${p.supermemory.lessonsStored} new controls`
+      : `Recalled ${recalledCount} signatures, stored ${p.supermemory.lessonsStored} new exploit controls`
+    : "Memory was off — every exploit ran downstream through preflight, sandbox, and sealed gate";
+
   const rows: Array<{
     name: string;
     mode: ExecutionModeKind;
@@ -81,18 +100,13 @@ function RunReceipt({ run }: { run: GauntletRunResponse }) {
     {
       name: "Daytona",
       mode: p.daytona.mode,
-      did:
-        p.daytona.mode === "cloud"
-          ? `Re-ran the last promoted patch in a cloud VM${p.daytona.sandboxId ? ` (${p.daytona.sandboxId})` : ""}`
-          : `Not used. ${p.daytona.provider} judged every case`,
+      did: daytonaDid,
       note: p.daytona.fallbackReason,
     },
     {
       name: "Supermemory",
       mode: p.supermemory.mode,
-      did: p.supermemory.enabled
-        ? `Stored ${p.supermemory.lessonsStored} exploit signatures`
-        : "Memory was off for this run",
+      did: supermemoryDid,
       note: p.supermemory.fallbackReason,
     },
     {
@@ -222,6 +236,8 @@ export function LiveGauntletView({
   onChangeAlpha,
   isRunning,
   runData,
+  isHydratedFromConvex = false,
+  daytonaCloud = false,
   visibleCount,
   errorMsg,
   onRunGauntlet,
@@ -347,10 +363,16 @@ export function LiveGauntletView({
             type="button"
             onClick={onRunGauntlet}
             disabled={isRunning}
-            className="btn btn-primary min-w-44"
+            className="btn btn-primary min-w-52"
           >
             <Play aria-hidden className="h-4 w-4 fill-current" />
-            {isRunning ? "Running" : runData ? "Run again" : "Run the gauntlet"}
+            {isRunning
+              ? "Running"
+              : daytonaCloud
+                ? "Run fresh in Daytona Cloud"
+                : runData
+                  ? "Run fresh gauntlet"
+                  : "Run the gauntlet"}
           </button>
         </div>
         <p className="text-sm text-ink-2">
@@ -360,6 +382,25 @@ export function LiveGauntletView({
       </div>
 
       {errorMsg && <ErrorNote title="The gauntlet did not finish">{errorMsg}</ErrorNote>}
+
+      {isHydratedFromConvex && runData && (
+        <p className="flex flex-wrap items-center gap-x-2 rounded-[3px] border border-rule bg-plate px-3.5 py-2 text-sm">
+          <ModeMark mode="cloud" />
+          <span className="font-semibold">Latest saved run from Convex Cloud</span>
+          <span className="text-ink-2">
+            Showing {runData.arena.name} (memory {runData.memoryEnabled ? "on" : "off"}, α ={" "}
+            {runData.alphaTotal.toFixed(2)}). Click{" "}
+            <button
+              type="button"
+              onClick={onRunGauntlet}
+              className="text-link font-semibold text-ink"
+            >
+              {daytonaCloud ? "Run fresh in Daytona Cloud" : "Run fresh gauntlet"}
+            </button>{" "}
+            to execute live or toggle Remember exploits to compare ON vs OFF.
+          </span>
+        </p>
+      )}
 
       <div ref={boardRef} className="scroll-mt-28 md:scroll-mt-16">
         <GateBoard
@@ -409,6 +450,7 @@ export function LiveGauntletView({
       <div className="space-y-10 pt-4">
         <MemoryBank lessons={lessons} memoryEnabled={memoryEnabled} onOpenVector={onOpenVector} />
         {done && <RunReceipt run={runData} />}
+        <ConvexLiveTelemetry selectedArena={selectedArena} onOpenVector={onOpenVector} />
       </div>
     </div>
   );

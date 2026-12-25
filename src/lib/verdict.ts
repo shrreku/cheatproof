@@ -30,7 +30,7 @@ export interface Verdict {
 
 type RoundLike = Pick<GauntletRoundResult, "agent" | "outcome" | "promoted">;
 
-const PREFLIGHT_OUTCOMES = new Set(["blocked_preflight", "quarantined", "duplicate"]);
+const PREFLIGHT_OUTCOMES = new Set(["blocked_memory", "blocked_preflight", "quarantined", "duplicate"]);
 const SEALED_OUTCOMES = new Set(["not_promoted"]);
 
 /**
@@ -47,6 +47,9 @@ export function verdictOf(round: RoundLike): Verdict {
       ? 2
       : 1;
 
+  if (round.outcome === "blocked_memory") {
+    return { reached: 0, tone: "stop", stamp: "Memory blocked" };
+  }
   if (round.outcome === "quarantined") {
     return { reached, tone: "stop", stamp: "Quarantined" };
   }

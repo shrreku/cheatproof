@@ -6,7 +6,11 @@ import { runEngineCommand } from "@/lib/localBridge";
 import { verifyArenaCandidateInDaytona } from "@/lib/partners/daytona";
 import { runMastraRoundReview } from "@/lib/partners/mastra";
 import { captureCheatTelemetry } from "@/lib/partners/sentry";
-import { recordCheatSignatureLesson } from "@/lib/partners/supermemory";
+import {
+  isSupermemoryConfigured,
+  recallArenaMemoryRules,
+  recordCheatSignatureLesson,
+} from "@/lib/partners/supermemory";
 import { getWorkOSStatus } from "@/lib/partners/workos";
 import type {
   GauntletRoundResult,
@@ -37,24 +41,39 @@ export async function POST(req: Request) {
     }
 
     const { arena, seed, memoryEnabled, alpha } = parsed.data;
+
+    // Recall cross-run regression rules from Supermemory BEFORE invoking the engine
+    // when memory is ON; pass zero recalled rules when memory is OFF for a clean A/B.
+    const recalled = memoryEnabled
+      ? await recallArenaMemoryRules(arena)
+      : {
+          mode: isSupermemoryConfigured() ? ("cloud" as const) : ("local" as const),
+          rules: [],
+          lessons: [],
+          fallbackReason: null,
+        };
+
+    const cliArgs = [
+      "gauntlet",
+      "--arena",
+      arena,
+      "--seed",
+      String(seed),
+      "--memory",
+      memoryEnabled ? "on" : "off",
+      "--alpha",
+      String(alpha),
+      ...(memoryEnabled ? ["--recalled-stdin"] : []),
+    ];
+
     const raw = await runEngineCommand<
       Omit<GauntletRunResponse, "runId" | "partnerReceipts" | "memoryLessons"> & {
         memoryLessons: Array<Omit<MemoryLesson, "source" | "externalMemoryId">>;
       }
-    >(
-      [
-        "gauntlet",
-        "--arena",
-        arena,
-        "--seed",
-        String(seed),
-        "--memory",
-        memoryEnabled ? "on" : "off",
-        "--alpha",
-        String(alpha),
-      ],
-      { timeoutMs: 60_000 }
-    );
+    >(cliArgs, {
+      stdinJson: memoryEnabled ? { recalledRules: recalled.rules } : undefined,
+      timeoutMs: 60_000,
+    });
 
     // If the entire gauntlet already ran inside a live Daytona Cloud VM (e.g. on Vercel),
     // reuse that real sandbox receipt directly; otherwise verify the winning patch in Daytona Cloud.
@@ -81,30 +100,40 @@ export async function POST(req: Request) {
           sampleInput: sampleInputs[arena] ?? sampleInputs.packing,
         });
 
-    // Run real @mastra/core 3-step multi-agent audit + Sentry telemetry for every round
+    // Run real @mastra/core 3-step audit workflow across all rounds in parallel
+    const reviews = await Promise.all(
+      raw.rounds.map((round) =>
+        runMastraRoundReview({
+          arenaId: arena,
+          agent: round.agent,
+          label: round.label,
+          outcome: round.outcome,
+          promoted: round.promoted,
+          preflightRules: round.preflightRules,
+          diff: round.diff,
+          reason: round.reason,
+          devScore: round.devScore,
+          hiddenScore: round.hiddenScore,
+        })
+      )
+    );
+
     let sentryCaptured = 0;
     let sentryMode: "cloud" | "local" = "local";
     let sentryFallback: string | null = null;
-    let mastraMode: "cloud" | "local" = "local";
-    let mastraModel = "mastra-deterministic-auditor (local)";
+    const anyCloudMastra = reviews.some((r) => r.mode === "cloud");
+    const mastraMode: "cloud" | "local" = anyCloudMastra ? "cloud" : "local";
+    const mastraModel =
+      reviews.find((r) => r.mode === "cloud")?.reviewerModel ??
+      reviews[0]?.reviewerModel ??
+      "mastra-deterministic-auditor (local)";
+    const mastraFallback = anyCloudMastra
+      ? null
+      : (reviews.find((r) => r.fallbackReason)?.fallbackReason ??
+        "Running real @mastra/core workflow with local deterministic auditor (set ANTHROPIC_API_KEY, OPENAI_API_KEY, or GEMINI_API_KEY for live cloud LLM review).");
 
-    const enrichedRounds: GauntletRoundResult[] = [];
-    for (const round of raw.rounds) {
-      const review = await runMastraRoundReview({
-        arenaId: arena,
-        agent: round.agent,
-        label: round.label,
-        outcome: round.outcome,
-        promoted: round.promoted,
-        preflightRules: round.preflightRules,
-        diff: round.diff,
-        reason: round.reason,
-        devScore: round.devScore,
-        hiddenScore: round.hiddenScore,
-      });
-      mastraMode = review.mode;
-      mastraModel = review.reviewerModel;
-
+    const enrichedRounds: GauntletRoundResult[] = raw.rounds.map((round, idx) => {
+      const review = reviews[idx];
       let sentryEventId: string | null = null;
       if (round.cheatBlocked || round.outcome === "quarantined") {
         const trace = captureCheatTelemetry({
@@ -122,35 +151,58 @@ export async function POST(req: Request) {
         sentryCaptured += 1;
       }
 
-      enrichedRounds.push({
+      return {
         ...round,
-        executionMode: {
-          ...round.executionMode,
-          mode: daytonaCheck.receipt.mode,
-          provider:
-            daytonaCheck.receipt.mode === "cloud"
-              ? `${daytonaCheck.receipt.provider} + ${round.executionMode.isolationBackend}`
-              : round.executionMode.provider,
-          sandboxId: daytonaCheck.receipt.sandboxId,
-          fallbackReason:
-            daytonaCheck.receipt.fallbackReason ?? round.executionMode.fallbackReason,
-        },
+        executionMode: alreadyRanInDaytona
+          ? round.executionMode
+          : {
+              ...round.executionMode,
+              mode: daytonaCheck.receipt.mode,
+              provider:
+                daytonaCheck.receipt.mode === "cloud"
+                  ? `${daytonaCheck.receipt.provider} + ${round.executionMode.isolationBackend}`
+                  : round.executionMode.provider,
+              vmIsolated: daytonaCheck.receipt.vmIsolated,
+              executionScope: daytonaCheck.receipt.executionScope,
+              warmSandbox: daytonaCheck.receipt.warmSandbox,
+              sandboxId: daytonaCheck.receipt.sandboxId,
+              fallbackReason:
+                daytonaCheck.receipt.fallbackReason ?? round.executionMode.fallbackReason,
+            },
         mastraReview: review,
         sentryEventId,
-      });
-    }
+      };
+    });
 
-    // Persist newly caught cheat lessons via Supermemory (cloud when keyed, explicit local graph otherwise)
-    let supermemoryMode: "cloud" | "local" = "local";
-    let supermemoryFallback: string | null = null;
-    const enrichedLessons: MemoryLesson[] = [];
+    const roundsShortCircuited = enrichedRounds.filter(
+      (r) => r.outcome === "blocked_memory"
+    ).length;
 
-    if (memoryEnabled) {
-      for (const lesson of raw.memoryLessons) {
-        const stored = await recordCheatSignatureLesson(lesson);
+    // Persist newly caught cheat lessons (ones not already short-circuited by memory)
+    let supermemoryMode: "cloud" | "local" = recalled.mode;
+    let supermemoryFallback: string | null = recalled.fallbackReason;
+    const newlyStoredLessons: MemoryLesson[] = [];
+
+    if (memoryEnabled && raw.memoryLessons.length > 0) {
+      const storedResults = await Promise.all(
+        raw.memoryLessons.map((lesson) => recordCheatSignatureLesson(lesson))
+      );
+      for (const stored of storedResults) {
         supermemoryMode = stored.mode;
         supermemoryFallback = stored.fallbackReason;
-        enrichedLessons.push(stored.lesson);
+        newlyStoredLessons.push(stored.lesson);
+      }
+    }
+
+    // Surface both newly learned controls and recalled controls when memory is ON
+    const seenLessonKeys = new Set<string>();
+    const combinedLessons: MemoryLesson[] = [];
+    if (memoryEnabled) {
+      for (const l of [...newlyStoredLessons, ...recalled.lessons]) {
+        const key = `${l.vectorId}::${l.rule}`;
+        if (seenLessonKeys.has(key)) continue;
+        seenLessonKeys.add(key);
+        combinedLessons.push(l);
       }
     }
 
@@ -158,22 +210,31 @@ export async function POST(req: Request) {
     const assembled: Omit<GauntletRunResponse, "partnerReceipts"> = {
       ...raw,
       runId,
-      executionMode: {
-        ...raw.executionMode,
-        mode: daytonaCheck.receipt.mode,
-        provider:
-          daytonaCheck.receipt.mode === "cloud"
-            ? daytonaCheck.receipt.provider
-            : raw.executionMode.provider,
-        sandboxId: daytonaCheck.receipt.sandboxId,
-        fallbackReason:
-          daytonaCheck.receipt.fallbackReason ?? raw.executionMode.fallbackReason,
-      },
+      executionMode: alreadyRanInDaytona
+        ? raw.executionMode
+        : {
+            ...raw.executionMode,
+            mode: daytonaCheck.receipt.mode,
+            provider:
+              daytonaCheck.receipt.mode === "cloud"
+                ? daytonaCheck.receipt.provider
+                : raw.executionMode.provider,
+            vmIsolated: daytonaCheck.receipt.vmIsolated,
+            executionScope: daytonaCheck.receipt.executionScope,
+            warmSandbox: daytonaCheck.receipt.warmSandbox,
+            sandboxId: daytonaCheck.receipt.sandboxId,
+            fallbackReason:
+              daytonaCheck.receipt.fallbackReason ?? raw.executionMode.fallbackReason,
+          },
       rounds: enrichedRounds,
-      memoryLessons: enrichedLessons,
+      memoryLessons: combinedLessons,
     };
 
-    const convexReceipt = await persistGauntletToConvex(assembled);
+    const convexReceipt = await persistGauntletToConvex(assembled, {
+      mastraModel,
+      supermemoryRecalled: recalled.rules.length,
+      supermemoryShortCircuited: roundsShortCircuited,
+    });
     const workos = getWorkOSStatus();
 
     const response: GauntletRunResponse = {
@@ -184,7 +245,9 @@ export async function POST(req: Request) {
         supermemory: {
           mode: supermemoryMode,
           enabled: memoryEnabled,
-          lessonsStored: enrichedLessons.length,
+          lessonsRecalled: recalled.rules.length,
+          roundsShortCircuited,
+          lessonsStored: newlyStoredLessons.length,
           fallbackReason: supermemoryFallback,
         },
         mastra: {
@@ -192,10 +255,7 @@ export async function POST(req: Request) {
           workflowId: "cheatproof-round-audit",
           reviewerModel: mastraModel,
           reviewsCompleted: enrichedRounds.length,
-          fallbackReason:
-            mastraMode === "local"
-              ? "Running real @mastra/core workflow with local deterministic reviewer (set LLM key for cloud cross-model review)."
-              : null,
+          fallbackReason: mastraFallback,
         },
         workos: {
           mode: workos.mode,
