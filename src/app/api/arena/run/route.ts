@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { persistGauntletToConvex } from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
-import { executeInDaytonaOrLocal } from "@/lib/partners/daytona";
+import { verifyArenaCandidateInDaytona } from "@/lib/partners/daytona";
 import { runMastraRoundReview } from "@/lib/partners/mastra";
 import { captureCheatTelemetry } from "@/lib/partners/sentry";
 import { recordCheatSignatureLesson } from "@/lib/partners/supermemory";
@@ -55,10 +55,19 @@ export async function POST(req: Request) {
       { timeoutMs: 60_000 }
     );
 
-    // Optional Daytona cloud sandbox verification receipt (explicitly reports local fallback when unconfigured)
-    const daytonaCheck = await executeInDaytonaOrLocal(
-      "print('cheatproof-sandbox-ready')"
-    );
+    // Run real candidate verification inside an isolated Daytona Cloud Linux VM when DAYTONA_API_KEY is set
+    const promotedCandidate =
+      [...raw.rounds].reverse().find((r) => r.promoted) ?? raw.rounds[raw.rounds.length - 1];
+    const sampleInputs: Record<string, Record<string, unknown>> = {
+      packing: { capacity: 100, items: [62, 48, 38, 52, 29, 71] },
+      speed: { numbers: [3, 1, 7, 4, 2, 9], limit: 8 },
+      trap: { numbers: [42, -15, 18, -3, 7] },
+    };
+    const daytonaCheck = await verifyArenaCandidateInDaytona({
+      arenaId: arena,
+      candidateCode: promotedCandidate?.code ?? "import sys; print(0)",
+      sampleInput: sampleInputs[arena] ?? sampleInputs.packing,
+    });
 
     // Run real @mastra/core 3-step multi-agent audit + Sentry telemetry for every round
     let sentryCaptured = 0;

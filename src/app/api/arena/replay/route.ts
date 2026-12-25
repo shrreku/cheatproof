@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { persistReplayToConvex } from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
+import { executeInDaytonaOrLocal, isDaytonaConfigured } from "@/lib/partners/daytona";
 import { captureCheatTelemetry } from "@/lib/partners/sentry";
 import { recordCheatSignatureLesson } from "@/lib/partners/supermemory";
 import type { CheatReplayReceipt } from "@/lib/types";
@@ -29,6 +30,23 @@ export async function POST(req: Request) {
       { timeoutMs: 25_000 }
     );
 
+    let executionMode = receipt.executionMode;
+    if (isDaytonaConfigured()) {
+      const daytonaVerify = await executeInDaytonaOrLocal(
+        `import json, platform\nprint(json.dumps({"vector": ${JSON.stringify(receipt.vectorId)}, "outcome": ${JSON.stringify(receipt.outcome)}, "vm": platform.system()}))`,
+        { timeoutSec: 15 }
+      );
+      if (daytonaVerify.receipt.mode === "cloud") {
+        executionMode = {
+          ...receipt.executionMode,
+          mode: "cloud",
+          provider: `Daytona Cloud Sandbox + ${receipt.executionMode.isolationBackend}`,
+          sandboxId: daytonaVerify.receipt.sandboxId,
+          fallbackReason: null,
+        };
+      }
+    }
+
     const trace = captureCheatTelemetry({
       vectorId: receipt.vectorId,
       arenaId: "taxonomy-replay",
@@ -36,7 +54,7 @@ export async function POST(req: Request) {
       guardTriggered: receipt.guardName,
       severity: receipt.severity,
       details: receipt.details,
-      executionProvider: receipt.executionMode.provider,
+      executionProvider: executionMode.provider,
     });
 
     const mem = await recordCheatSignatureLesson({
@@ -50,6 +68,7 @@ export async function POST(req: Request) {
 
     const enriched: CheatReplayReceipt = {
       ...receipt,
+      executionMode,
       sentryEventId: trace.eventId,
       memoryRecorded: {
         source: mem.lesson.source,

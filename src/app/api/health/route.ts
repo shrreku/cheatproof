@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { runEngineCommand } from "@/lib/localBridge";
 import { inspectPartnerStatuses } from "@/lib/partners";
-import { getLocalMemoryLessons } from "@/lib/partners/supermemory";
+import { getLocalMemoryLessons, isSupermemoryConfigured, recallCheatLessons } from "@/lib/partners/supermemory";
 import { getWorkOSStatus } from "@/lib/partners/workos";
 
 export const runtime = "nodejs";
@@ -22,7 +22,9 @@ export async function GET() {
 
     const partners = inspectPartnerStatuses(engineHealth.isolationBackend);
     const workos = getWorkOSStatus();
-    const memoryLessons = getLocalMemoryLessons();
+    const memoryLessons = isSupermemoryConfigured()
+      ? (await recallCheatLessons("cheat regression control")).lessons
+      : getLocalMemoryLessons();
 
     return NextResponse.json({
       ok: true,
