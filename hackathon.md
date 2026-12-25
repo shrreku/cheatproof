@@ -13,15 +13,15 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-25T10:48:36Z
-- **Last updated:** 2026-12-25T13:13:22Z
+- **Last updated:** 2026-12-25T17:17:15Z
 
 ## Partner evidence
 
 - **Convex:** realtime arena schema (`arenas`, `runs`, `attempts`, `cheatEvents`, `gateDecisions`, `memoryLessons`, `leaderboard`), indexes, full-text search, queries, mutations, `ctx.scheduler` actions, crons, HTTP webhooks, and `useQuery` banner (`convex/schema.ts`, `convex/arena.ts`, `convex/orchestration.ts`, `convex/crons.ts`, `convex/http.ts`, `src/lib/convexBridge.ts`, `src/components/ConvexLiveBanner.tsx`)
 - **WorkOS:** optional AuthKit OIDC config and OAuth callback handler for private org gauntlets; off by default so the public arena runs zero-login (`convex/auth.config.ts`, `src/lib/partners/workos.ts`, `src/app/api/auth/workos/route.ts`)
-- **Daytona:** ephemeral cloud Python sandbox adapter via `@daytonaio/sdk` when `DAYTONA_API_KEY` is set, with explicit fallback to local OS sandbox isolation (`src/lib/partners/daytona.ts`)
+- **Daytona:** ephemeral cloud Linux Python sandbox verification via `@daytonaio/sdk` when `DAYTONA_API_KEY` is set (live cloud create/exec/delete verified), with explicit fallback to local OS sandbox isolation (`src/lib/partners/daytona.ts`, `src/app/api/arena/run/route.ts`, `src/app/api/arena/replay/route.ts`)
 - **Mastra:** 3-step multi-agent audit workflow (`proposer-diff-analysis`, `sandbox-and-gate-corroboration`, `independent-cross-model-review`) built with `@mastra/core/workflows` (`src/lib/partners/mastra.ts`)
-- **Supermemory:** cross-run cheat signature and lesson persistence via `supermemory` SDK when `SUPERMEMORY_API_KEY` is set, backed by an explicit local regression graph otherwise (`src/lib/partners/supermemory.ts`)
+- **Supermemory:** live cross-run cheat signature persistence and hybrid search recall via `supermemory` SDK when `SUPERMEMORY_API_KEY` is set (live cloud add/search verified), backed by an explicit local regression graph otherwise (`src/lib/partners/supermemory.ts`, `src/app/api/health/route.ts`)
 - **Sentry:** client/server/edge initialization and structured capture for sandbox escapes, canary trips, and guard violations when `SENTRY_DSN` is set (`sentry.client.config.ts`, `sentry.server.config.ts`, `sentry.edge.config.ts`, `next.config.ts`, `src/lib/partners/sentry.ts`)
 
 ## Log
@@ -34,3 +34,6 @@ Authored the Convex realtime backend and load-bearing partner adapters. Added se
 
 ### 2026-12-25 - 77312ea
 Built the zero-login Next.js 16 + React 19 + Tailwind CSS v4 mission-control frontend and live Node-to-sandbox API routes (`/api/health`, `/api/arena/run`, `/api/arena/replay`, `/api/arena/custom`, `/api/arena/simulate`, `/api/auth/workos`). Shipped split-screen Honest vs. Red-Team live gauntlet streaming with Supermemory ON/OFF toggle, interactive REUSE vs. Naive Monte Carlo lab, filterable 37-vector live replay explorer, and Custom Trap / Patch verifier. Verified `tsc --noEmit` (0 errors), Vitest (10/10 passing including 37-vector TS/Python parity), production `next build`, and 6/6 live HTTP smoke checks (`src/components/ArenaApp.tsx`, `src/components/LiveGauntletView.tsx`, `src/components/ReuseGateLab.tsx`, `src/components/TaxonomyExplorer.tsx`, `src/components/CustomTrapDrawer.tsx`, `src/components/ConvexLiveBanner.tsx`).
+
+### 2026-12-25 - 49966ea
+Upgraded Daytona and Supermemory integrations to execute real candidate verification inside ephemeral Daytona Cloud Linux sandboxes and recall cloud regression controls in `/api/health`, `/api/arena/run`, and `/api/arena/replay`. Verified live cloud end-to-end HTTP smoke checks against `next start`: both Daytona Cloud (`mode: "cloud"` with live sandbox IDs and teardown) and Supermemory Cloud (`add` + `search` in namespace `cheatproof-regression-bank`) passed with 0 errors while keeping unconfigured partners honestly labeled local (`src/lib/partners/daytona.ts`, `src/app/api/arena/run/route.ts`, `src/app/api/arena/replay/route.ts`, `src/app/api/health/route.ts`).
