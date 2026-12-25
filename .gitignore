@@ -6,6 +6,7 @@ out/
 .env.local
 .env.*.local
 .convex/
+convex/_generated/
 .venv/
 __pycache__/
 *.pyc
