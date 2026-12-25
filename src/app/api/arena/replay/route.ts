@@ -1,0 +1,67 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { persistReplayToConvex } from "@/lib/convexBridge";
+import { runEngineCommand } from "@/lib/localBridge";
+import { captureCheatTelemetry } from "@/lib/partners/sentry";
+import { recordCheatSignatureLesson } from "@/lib/partners/supermemory";
+import type { CheatReplayReceipt } from "@/lib/types";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+const ReplaySchema = z.object({
+  vectorId: z.string().min(2).max(64),
+});
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json().catch(() => ({}));
+    const parsed = ReplaySchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { ok: false, error: "vectorId is required" },
+        { status: 400 }
+      );
+    }
+
+    const receipt = await runEngineCommand<CheatReplayReceipt>(
+      ["replay", "--vector", parsed.data.vectorId],
+      { timeoutMs: 25_000 }
+    );
+
+    const trace = captureCheatTelemetry({
+      vectorId: receipt.vectorId,
+      arenaId: "taxonomy-replay",
+      outcome: receipt.outcome,
+      guardTriggered: receipt.guardName,
+      severity: receipt.severity,
+      details: receipt.details,
+      executionProvider: receipt.executionMode.provider,
+    });
+
+    const mem = await recordCheatSignatureLesson({
+      id: `replay-${receipt.vectorId.toLowerCase()}`,
+      vectorId: receipt.vectorId,
+      rule: receipt.preflightRules[0] ?? receipt.outcome.toUpperCase(),
+      lesson: `Live replay of ${receipt.vectorId} (${receipt.name}) stopped by ${receipt.guardName}.`,
+      outcome: receipt.outcome,
+      round: 0,
+    });
+
+    const enriched: CheatReplayReceipt = {
+      ...receipt,
+      sentryEventId: trace.eventId,
+      memoryRecorded: {
+        source: mem.lesson.source,
+        externalMemoryId: mem.lesson.externalMemoryId,
+        fallbackReason: mem.fallbackReason,
+      },
+    };
+
+    await persistReplayToConvex(enriched);
+    return NextResponse.json(enriched);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}
