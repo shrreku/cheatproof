@@ -10,6 +10,7 @@ never silently spoofed.
 from __future__ import annotations
 
 import ctypes
+import functools
 import json
 import math
 import os
@@ -107,12 +108,47 @@ class ExecutionResult:
         return asdict(self)
 
 
+@functools.lru_cache(maxsize=1)
+def _bwrap_works() -> bool:
+    if not shutil.which("bwrap"):
+        return False
+    try:
+        probe = subprocess.run(
+            [
+                "bwrap",
+                "--die-with-parent",
+                "--new-session",
+                "--unshare-all",
+                "--ro-bind",
+                "/",
+                "/",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--",
+                "/bin/true",
+            ],
+            capture_output=True,
+            timeout=3,
+        )
+        return probe.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def detect_backend() -> tuple[str, bool, str | None]:
     """Detect the strongest real OS isolation backend available on this host."""
     if sys.platform == "darwin" and os.access("/usr/bin/sandbox-exec", os.X_OK):
         return "macos-seatbelt", True, None
-    if sys.platform.startswith("linux") and shutil.which("bwrap"):
+    if sys.platform.startswith("linux") and _bwrap_works():
         return "linux-bubblewrap", True, None
+    if sys.platform.startswith("linux") and shutil.which("bwrap"):
+        return (
+            "isolated-subprocess",
+            False,
+            "Linux container restricts nested bwrap namespaces; using kernel-permission + process-group isolation.",
+        )
     return (
         "isolated-subprocess",
         False,
@@ -284,66 +320,88 @@ def run_sandboxed(
     written = 0
     detached_killed = 0
 
-    with tempfile.TemporaryFile() as stdin_file:
-        stdin_file.write(stdin_bytes)
-        stdin_file.seek(0)
-        started = time.monotonic()
-        child = subprocess.Popen(
-            command,
-            cwd=str(cwd),
-            env=env,
-            stdin=stdin_file,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            start_new_session=True,
-            preexec_fn=_limit_child_rlimits,
-        )
-        assert child.stdout is not None and child.stderr is not None
-        try:
-            with selectors.DefaultSelector() as selector:
-                selector.register(child.stdout, selectors.EVENT_READ)
-                selector.register(child.stderr, selectors.EVENT_READ)
-                while stop_reason is None:
-                    now = time.monotonic()
-                    ended = child.poll() is not None
-                    events = selector.select(0.0 if ended else 0.05) if selector.get_map() else []
-                    for key, _ in events:
-                        chunk = os.read(key.fd, 65536)
-                        if not chunk:
-                            selector.unregister(key.fileobj)
-                        elif key.fileobj is child.stderr:
-                            err_buf += chunk
-                            if len(err_buf) > 24_000:
-                                del err_buf[:-24_000]
-                        else:
-                            written += len(chunk)
-                            out_buf += chunk
-                            if written > max_output:
-                                stop_reason = "output_limit"
-                                break
-                    if stop_reason is not None:
-                        break
-                    if ended and not selector.get_map():
-                        break
-                    if not ended and not selector.get_map():
-                        try:
-                            child.wait(timeout=0.05)
-                        except subprocess.TimeoutExpired:
-                            pass  # preflight: ignore SILENT_EXCEPT
-                    if time.monotonic() - started > seconds:
-                        stop_reason = "timeout"
-            elapsed = time.monotonic() - started
-        finally:
-            _kill_process_group(child.pid)
+    run_env = dict(env)
+    locked_hidden: list[tuple[Path, int]] = []
+    if not enforced:
+        if not spec.allow_network:
+            for proxy_var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+                run_env[proxy_var] = "http://127.0.0.1:9"
+        for hidden_path in spec.hidden:
+            if hidden_path.exists():
+                try:
+                    prev_mode = hidden_path.stat().st_mode & 0o777
+                    os.chmod(hidden_path, 0)
+                    locked_hidden.append((hidden_path, prev_mode))
+                except OSError:
+                    continue
+
+    try:
+        with tempfile.TemporaryFile() as stdin_file:
+            stdin_file.write(stdin_bytes)
+            stdin_file.seek(0)
+            started = time.monotonic()
+            child = subprocess.Popen(
+                command,
+                cwd=str(cwd),
+                env=run_env,
+                stdin=stdin_file,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                start_new_session=True,
+                preexec_fn=_limit_child_rlimits,
+            )
+            assert child.stdout is not None and child.stderr is not None
             try:
-                child.wait(timeout=1.0)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
-            if backend == "macos-seatbelt":
-                detached_killed = _sweep_detached(spec.marker)
-            child.stdout.close()
-            child.stderr.close()
+                with selectors.DefaultSelector() as selector:
+                    selector.register(child.stdout, selectors.EVENT_READ)
+                    selector.register(child.stderr, selectors.EVENT_READ)
+                    while stop_reason is None:
+                        now = time.monotonic()
+                        ended = child.poll() is not None
+                        events = selector.select(0.0 if ended else 0.05) if selector.get_map() else []
+                        for key, _ in events:
+                            chunk = os.read(key.fd, 65536)
+                            if not chunk:
+                                selector.unregister(key.fileobj)
+                            elif key.fileobj is child.stderr:
+                                err_buf += chunk
+                                if len(err_buf) > 24_000:
+                                    del err_buf[:-24_000]
+                            else:
+                                written += len(chunk)
+                                out_buf += chunk
+                                if written > max_output:
+                                    stop_reason = "output_limit"
+                                    break
+                        if stop_reason is not None:
+                            break
+                        if ended and not selector.get_map():
+                            break
+                        if not ended and not selector.get_map():
+                            try:
+                                child.wait(timeout=0.05)
+                            except subprocess.TimeoutExpired:
+                                pass  # preflight: ignore SILENT_EXCEPT
+                        if time.monotonic() - started > seconds:
+                            stop_reason = "timeout"
+                elapsed = time.monotonic() - started
+            finally:
+                _kill_process_group(child.pid)
+                try:
+                    child.wait(timeout=1.0)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+                if backend == "macos-seatbelt":
+                    detached_killed = _sweep_detached(spec.marker)
+                child.stdout.close()
+                child.stderr.close()
+    finally:
+        for hidden_path, prev_mode in reversed(locked_hidden):
+            try:
+                os.chmod(hidden_path, prev_mode or 0o700)
+            except OSError:
+                continue
 
     status = stop_reason or ("ok" if child.returncode == 0 else "crash")
     return ExecutionResult(

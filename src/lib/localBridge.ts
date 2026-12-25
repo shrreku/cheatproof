@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
+import { isDaytonaConfigured, runEngineCommandInDaytona } from "@/lib/partners/daytona";
 
 /**
- * Direct Node -> Python bridge for CheatProof's local OS-isolated engine.
+ * Direct Node -> local Python bridge for CheatProof's OS-isolated engine.
  * Never swallows errors; surfaces exact exit status and stderr on failure.
  */
-export async function runEngineCommand<T>(
+export async function runLocalPythonEngine<T>(
   args: string[],
   options?: { stdinJson?: unknown; timeoutMs?: number }
 ): Promise<T> {
@@ -53,4 +54,42 @@ export async function runEngineCommand<T>(
       child.stdin.end();
     }
   });
+}
+
+/**
+ * Unified engine dispatcher:
+ * - On Vercel serverless (where local `python3` is unavailable) with `DAYTONA_API_KEY`,
+ *   executes the full Python engine directly inside an ephemeral Daytona Cloud Linux VM.
+ * - Locally, executes via local OS-isolated Python (`macos-seatbelt` / `linux-bubblewrap`),
+ *   falling back to Daytona Cloud only if `python3` is missing (`ENOENT`) and Daytona is keyed.
+ */
+export async function runEngineCommand<T>(
+  args: string[],
+  options?: { stdinJson?: unknown; timeoutMs?: number }
+): Promise<T> {
+  const preferDaytonaCloud =
+    (process.env.VERCEL === "1" || process.env.CHEATPROOF_FORCE_DAYTONA_ENGINE === "1") &&
+    isDaytonaConfigured();
+
+  if (preferDaytonaCloud) {
+    const cloud = await runEngineCommandInDaytona<T>(args, {
+      stdinJson: options?.stdinJson,
+      timeoutSec: Math.ceil((options?.timeoutMs ?? 50_000) / 1000),
+    });
+    return cloud.data;
+  }
+
+  try {
+    return await runLocalPythonEngine<T>(args, options);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes("ENOENT") && isDaytonaConfigured()) {
+      const cloud = await runEngineCommandInDaytona<T>(args, {
+        stdinJson: options?.stdinJson,
+        timeoutSec: Math.ceil((options?.timeoutMs ?? 50_000) / 1000),
+      });
+      return cloud.data;
+    }
+    throw err;
+  }
 }

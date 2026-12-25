@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { runEngineCommand } from "@/lib/localBridge";
-import type { SimulationResult } from "@/lib/types";
+import { simulateComparisonTS } from "@/lib/reuseGate";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const SimSchema = z.object({
   seed: z.number().int().min(1).max(99999).default(42),
@@ -27,28 +27,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const p = parsed.data;
-    const result = await runEngineCommand<SimulationResult>(
-      [
-        "simulate",
-        "--seed",
-        String(p.seed),
-        "--campaigns",
-        String(p.campaigns),
-        "--changes",
-        String(p.changes),
-        "--cases",
-        String(p.cases),
-        "--share-real",
-        String(p.shareReal),
-        "--alpha",
-        String(p.alpha),
-        "--mode",
-        p.mode,
-      ],
-      { timeoutMs: 25_000 }
-    );
-
+    const result = simulateComparisonTS(parsed.data);
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

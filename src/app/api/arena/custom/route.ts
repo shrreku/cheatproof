@@ -7,6 +7,7 @@ import type { GauntletRoundResult } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const CustomSchema = z.object({
   arena: z.enum(["packing", "speed", "trap"]).default("packing"),

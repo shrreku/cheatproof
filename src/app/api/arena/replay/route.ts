@@ -9,6 +9,7 @@ import type { CheatReplayReceipt } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const ReplaySchema = z.object({
   vectorId: z.string().min(2).max(64),
@@ -31,7 +32,9 @@ export async function POST(req: Request) {
     );
 
     let executionMode = receipt.executionMode;
-    if (isDaytonaConfigured()) {
+    const alreadyRanInDaytona =
+      executionMode.mode === "cloud" && Boolean(executionMode.sandboxId);
+    if (!alreadyRanInDaytona && isDaytonaConfigured()) {
       const daytonaVerify = await executeInDaytonaOrLocal(
         `import json, platform\nprint(json.dumps({"vector": ${JSON.stringify(receipt.vectorId)}, "outcome": ${JSON.stringify(receipt.outcome)}, "vm": platform.system()}))`,
         { timeoutSec: 15 }

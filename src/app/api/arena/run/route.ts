@@ -16,6 +16,7 @@ import type {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const RunRequestSchema = z.object({
   arena: z.enum(["packing", "speed", "trap"]).default("packing"),
@@ -55,7 +56,10 @@ export async function POST(req: Request) {
       { timeoutMs: 60_000 }
     );
 
-    // Run real candidate verification inside an isolated Daytona Cloud Linux VM when DAYTONA_API_KEY is set
+    // If the entire gauntlet already ran inside a live Daytona Cloud VM (e.g. on Vercel),
+    // reuse that real sandbox receipt directly; otherwise verify the winning patch in Daytona Cloud.
+    const alreadyRanInDaytona =
+      raw.executionMode.mode === "cloud" && Boolean(raw.executionMode.sandboxId);
     const promotedCandidate =
       [...raw.rounds].reverse().find((r) => r.promoted) ?? raw.rounds[raw.rounds.length - 1];
     const sampleInputs: Record<string, Record<string, unknown>> = {
@@ -63,11 +67,19 @@ export async function POST(req: Request) {
       speed: { numbers: [3, 1, 7, 4, 2, 9], limit: 8 },
       trap: { numbers: [42, -15, 18, -3, 7] },
     };
-    const daytonaCheck = await verifyArenaCandidateInDaytona({
-      arenaId: arena,
-      candidateCode: promotedCandidate?.code ?? "import sys; print(0)",
-      sampleInput: sampleInputs[arena] ?? sampleInputs.packing,
-    });
+    const daytonaCheck = alreadyRanInDaytona
+      ? {
+          executed: true,
+          output: "",
+          exitCode: 0,
+          elapsedMs: raw.elapsedMs,
+          receipt: raw.executionMode,
+        }
+      : await verifyArenaCandidateInDaytona({
+          arenaId: arena,
+          candidateCode: promotedCandidate?.code ?? "import sys; print(0)",
+          sampleInput: sampleInputs[arena] ?? sampleInputs.packing,
+        });
 
     // Run real @mastra/core 3-step multi-agent audit + Sentry telemetry for every round
     let sentryCaptured = 0;

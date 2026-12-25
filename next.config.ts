@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
     "@workos-inc/node",
     "supermemory",
   ],
+  outputFileTracingIncludes: {
+    "/api/**": ["./engine/**/*.py"],
+  },
 };
 
 const sentryEnabled = Boolean(
