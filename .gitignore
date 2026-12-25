@@ -1,8 +1,15 @@
 node_modules/
 dist/
+.next/
+out/
 .env
 .env.local
+.env.*.local
 .convex/
 .venv/
 __pycache__/
+*.pyc
 .DS_Store
+coverage/
+tsconfig.tsbuildinfo
+next-env.d.ts

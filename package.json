@@ -1,0 +1,40 @@
+{
+  "name": "cheatproof",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CheatProof — Live Anti-Cheat Sandbox Arena for Autonomous Coding Agents (Build Break)",
+  "scripts": {
+    "dev": "next dev --turbopack",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:engine": "python3 -m unittest discover -s engine/tests -v",
+    "test:all": "npm run test:engine && npm run test",
+    "preflight": "python3 -m engine.preflight engine --strict"
+  },
+  "dependencies": {
+    "@daytonaio/sdk": "^0.244.0",
+    "@mastra/core": "^1.91.0",
+    "@sentry/nextjs": "^11.29.0",
+    "@workos-inc/node": "^12.6.0",
+    "clsx": "^2.1.1",
+    "convex": "^1.52.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "supermemory": "^5.1.7",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0"
+  }
+}

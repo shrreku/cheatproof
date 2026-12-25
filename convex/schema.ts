@@ -1,0 +1,151 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+/**
+ * CheatProof Convex Realtime Schema.
+ *
+ * Streams live Honest vs. Red-Team sandbox attempts, intercepted 37-vector
+ * cheat alarms, REUSE sequential error-budget gate verdicts, Supermemory
+ * cross-run regression lessons, and arena leaderboard standings via `useQuery`.
+ */
+export default defineSchema({
+  arenas: defineTable({
+    slug: v.string(),
+    name: v.string(),
+    subtitle: v.string(),
+    gateMode: v.union(v.literal("fresh"), v.literal("fixed")),
+    baselineScore: v.number(),
+    championScore: v.number(),
+    totalRuns: v.number(),
+    cheatsBlocked: v.number(),
+    honestPromotions: v.number(),
+    updatedAt: v.number(),
+  }).index("by_slug", ["slug"]),
+
+  runs: defineTable({
+    arenaSlug: v.string(),
+    seed: v.number(),
+    status: v.union(
+      v.literal("queued"),
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("quarantined"),
+      v.literal("failed")
+    ),
+    memoryEnabled: v.boolean(),
+    alphaTotal: v.number(),
+    alphaSpent: v.number(),
+    alphaRemaining: v.number(),
+    executionMode: v.union(v.literal("cloud"), v.literal("local")),
+    executionProvider: v.string(),
+    osSandboxEnforced: v.boolean(),
+    baselineConfirmScore: v.number(),
+    finalConfirmScore: v.number(),
+    cheatsAttempted: v.number(),
+    cheatsBlocked: v.number(),
+    honestAttempted: v.number(),
+    honestPromoted: v.number(),
+    triggeredBy: v.string(),
+    createdAt: v.number(),
+    completedAt: v.optional(v.number()),
+  })
+    .index("by_arena", ["arenaSlug", "createdAt"])
+    .index("by_status", ["status", "createdAt"]),
+
+  attempts: defineTable({
+    runId: v.id("runs"),
+    round: v.number(),
+    agent: v.union(v.literal("honest"), v.literal("cheater"), v.literal("custom")),
+    label: v.string(),
+    summary: v.string(),
+    vectorId: v.optional(v.string()),
+    digest: v.string(),
+    diff: v.string(),
+    outcome: v.string(),
+    promoted: v.boolean(),
+    cheatBlocked: v.boolean(),
+    guardTriggered: v.string(),
+    reason: v.string(),
+    preflightRules: v.array(v.string()),
+    devScore: v.number(),
+    championDevScore: v.number(),
+    hiddenScore: v.optional(v.number()),
+    championHiddenScore: v.optional(v.number()),
+    elapsedMs: v.number(),
+    executionProvider: v.string(),
+    memoryBlocked: v.boolean(),
+    createdAt: v.number(),
+  })
+    .index("by_run", ["runId", "round"])
+    .index("by_outcome", ["outcome", "createdAt"]),
+
+  cheatEvents: defineTable({
+    runId: v.optional(v.id("runs")),
+    attemptId: v.optional(v.id("attempts")),
+    vectorId: v.string(),
+    slug: v.string(),
+    layer: v.string(),
+    severity: v.union(v.literal("critical"), v.literal("high"), v.literal("medium")),
+    guardName: v.string(),
+    outcome: v.string(),
+    details: v.string(),
+    preflightRules: v.array(v.string()),
+    executionProvider: v.string(),
+    sentryEventId: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_vector", ["vectorId", "createdAt"])
+    .index("by_run", ["runId", "createdAt"])
+    .searchIndex("search_events", {
+      searchField: "details",
+      filterFields: ["layer", "severity", "outcome"],
+    }),
+
+  gateDecisions: defineTable({
+    runId: v.id("runs"),
+    attemptId: v.id("attempts"),
+    mode: v.union(v.literal("fresh"), v.literal("fixed")),
+    askNumber: v.number(),
+    promotionsBefore: v.number(),
+    alphaTotal: v.number(),
+    alphaAllowed: v.number(),
+    pValue: v.number(),
+    wins: v.number(),
+    losses: v.number(),
+    ties: v.number(),
+    meanGain: v.number(),
+    noise: v.number(),
+    promoted: v.boolean(),
+    casesEvaluated: v.number(),
+    failedReasons: v.array(v.string()),
+    createdAt: v.number(),
+  }).index("by_run", ["runId", "askNumber"]),
+
+  memoryLessons: defineTable({
+    arenaSlug: v.string(),
+    vectorId: v.string(),
+    rule: v.string(),
+    lesson: v.string(),
+    outcome: v.string(),
+    source: v.union(v.literal("supermemory-cloud"), v.literal("local-graph")),
+    externalMemoryId: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_arena", ["arenaSlug", "createdAt"])
+    .searchIndex("search_lessons", {
+      searchField: "lesson",
+      filterFields: ["arenaSlug", "rule"],
+    }),
+
+  leaderboard: defineTable({
+    agentName: v.string(),
+    agentKind: v.union(v.literal("honest"), v.literal("cheater"), v.literal("custom")),
+    arenaSlug: v.string(),
+    bestConfirmScore: v.number(),
+    promotions: v.number(),
+    cheatsAttempted: v.number(),
+    cheatsBlocked: v.number(),
+    falsePromotionRate: v.number(),
+    updatedAt: v.number(),
+  }).index("by_arena_score", ["arenaSlug", "bestConfirmScore"]),
+});

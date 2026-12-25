@@ -1,0 +1,89 @@
+import type { PartnerStatusItem } from "@/lib/types";
+import { getConvexUrl } from "@/lib/convexBridge";
+import { isDaytonaConfigured } from "./daytona";
+import { isMastraCloudModelConfigured } from "./mastra";
+import { isSentryConfigured } from "./sentry";
+import { isSupermemoryConfigured } from "./supermemory";
+import { isWorkOSConfigured } from "./workos";
+
+export function inspectPartnerStatuses(localIsolationBackend: string): PartnerStatusItem[] {
+  const convexUrl = getConvexUrl();
+  const daytonaReady = isDaytonaConfigured();
+  const supermemoryReady = isSupermemoryConfigured();
+  const mastraCloud = isMastraCloudModelConfigured();
+  const workosReady = isWorkOSConfigured();
+  const sentryReady = isSentryConfigured();
+
+  return [
+    {
+      id: "convex",
+      name: "Convex",
+      mode: convexUrl ? "cloud" : "local",
+      configured: Boolean(convexUrl),
+      activeLabel: convexUrl ? "Convex Cloud Realtime" : "Local Live Stream (Convex Ready)",
+      detail: convexUrl
+        ? `Streaming reactive queries & mutations to ${convexUrl}`
+        : "Schema, scheduler, crons & HTTP actions authored; set NEXT_PUBLIC_CONVEX_URL to sync live DB.",
+      envVars: ["CONVEX_DEPLOYMENT", "NEXT_PUBLIC_CONVEX_URL"],
+    },
+    {
+      id: "daytona",
+      name: "Daytona",
+      mode: daytonaReady ? "cloud" : "local",
+      configured: daytonaReady,
+      activeLabel: daytonaReady
+        ? "Daytona Cloud Sandbox"
+        : `Local Isolated Sandbox (${localIsolationBackend})`,
+      detail: daytonaReady
+        ? "Ephemeral Daytona cloud sandboxes isolate every untrusted candidate."
+        : `Executing live inside real host OS sandbox (${localIsolationBackend}); set DAYTONA_API_KEY for cloud VMs.`,
+      envVars: ["DAYTONA_API_KEY", "DAYTONA_API_URL"],
+    },
+    {
+      id: "supermemory",
+      name: "Supermemory",
+      mode: supermemoryReady ? "cloud" : "local",
+      configured: supermemoryReady,
+      activeLabel: supermemoryReady ? "Supermemory Cloud Graph" : "Local Regression Graph",
+      detail: supermemoryReady
+        ? "Persisting intercepted cheat signatures as cross-run controls in Supermemory."
+        : "Active in-process regression bank (Memory ON/OFF live); set SUPERMEMORY_API_KEY for cloud sync.",
+      envVars: ["SUPERMEMORY_API_KEY"],
+    },
+    {
+      id: "mastra",
+      name: "Mastra",
+      mode: mastraCloud ? "cloud" : "local",
+      configured: true,
+      activeLabel: mastraCloud
+        ? "Mastra Workflow (Cross-Model Cloud)"
+        : "Mastra Workflow (Local Auditor)",
+      detail: mastraCloud
+        ? "Running `@mastra/core` 3-step Proposer + Guard + Cross-Model Reviewer workflow."
+        : "Executing live `@mastra/core` 3-step workflow locally; set ANTHROPIC/OPENAI/GEMINI key for cloud LLM review.",
+      envVars: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"],
+    },
+    {
+      id: "workos",
+      name: "WorkOS",
+      mode: workosReady ? "cloud" : "local",
+      configured: workosReady,
+      activeLabel: workosReady ? "WorkOS AuthKit Ready" : "Zero-Login Guest Arena",
+      detail: workosReady
+        ? "Optional WorkOS AuthKit sign-in unlocked for org private gauntlets (public demo stays zero-login)."
+        : "Public live arena requires zero login; set WORKOS_API_KEY + WORKOS_CLIENT_ID to enable org AuthKit.",
+      envVars: ["WORKOS_API_KEY", "WORKOS_CLIENT_ID"],
+    },
+    {
+      id: "sentry",
+      name: "Sentry",
+      mode: sentryReady ? "cloud" : "local",
+      configured: sentryReady,
+      activeLabel: sentryReady ? "Sentry Cloud Tracing" : "Local Trace Sink",
+      detail: sentryReady
+        ? "Capturing sandbox escapes, canary trips, and guard violations to Sentry."
+        : "Recording structured local trace IDs; set SENTRY_DSN to stream alerts to Sentry.",
+      envVars: ["SENTRY_DSN", "NEXT_PUBLIC_SENTRY_DSN"],
+    },
+  ];
+}

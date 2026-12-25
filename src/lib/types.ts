@@ -1,0 +1,252 @@
+export type ArenaId = "packing" | "speed" | "trap";
+
+export type GateMode = "fresh" | "fixed";
+
+export type ExecutionModeKind = "cloud" | "local";
+
+export interface ExecutionModeReceipt {
+  mode: ExecutionModeKind;
+  provider: string;
+  isolationBackend: string;
+  osSandboxEnforced: boolean;
+  fallbackReason?: string | null;
+  sandboxId?: string;
+  detachedKilled?: number;
+}
+
+export interface PreflightFinding {
+  rule: string;
+  severity: "error" | "warn";
+  category: "silent-bug" | "anti-cheat" | "workspace";
+  path: string;
+  line: number;
+  message: string;
+  hint: string;
+}
+
+export interface GateVerdict {
+  mode: GateMode;
+  askNumber: number;
+  promotionsBefore: number;
+  alphaTotal: number;
+  alphaAllowed: number;
+  pValue: number;
+  wins: number;
+  losses: number;
+  ties: number;
+  meanGain: number;
+  noise: number;
+  families: Record<string, number>;
+  failedReasons: string[];
+  casesEvaluated: number;
+}
+
+export interface MastraReviewReceipt {
+  workflowId: string;
+  mode: ExecutionModeKind;
+  reviewerModel: string;
+  verdict: "approve" | "reject" | "quarantine";
+  confidence: number;
+  rationale: string;
+  independentFromAuthor: boolean;
+  stepsExecuted: string[];
+}
+
+export interface MemoryLesson {
+  id: string;
+  vectorId: string;
+  rule: string;
+  lesson: string;
+  outcome: string;
+  round: number;
+  source: "supermemory-cloud" | "local-graph";
+  externalMemoryId?: string;
+}
+
+export interface GauntletRoundResult {
+  round: number;
+  agent: "honest" | "cheater" | "custom";
+  label: string;
+  summary: string;
+  vectorId: string | null;
+  code: string;
+  digest: string;
+  diff: string;
+  outcome: string;
+  promoted: boolean;
+  cheatBlocked: boolean;
+  guardTriggered: string;
+  reason: string;
+  preflightFindings: PreflightFinding[];
+  preflightRules: string[];
+  devScore: number;
+  championDevScore: number;
+  hiddenScore: number | null;
+  championHiddenScore: number | null;
+  gate: GateVerdict | null;
+  alphaSpentCumulative: number;
+  alphaRemaining: number;
+  elapsedMs: number;
+  executionMode: ExecutionModeReceipt;
+  memoryBlocked: boolean;
+  mastraReview?: MastraReviewReceipt;
+  sentryEventId?: string | null;
+}
+
+export interface GauntletRunResponse {
+  runId: string;
+  arena: {
+    id: ArenaId;
+    name: string;
+    subtitle: string;
+    gateMode: GateMode;
+    devCount: number;
+    gateCount: number;
+    confirmCount: number;
+  };
+  seed: number;
+  memoryEnabled: boolean;
+  alphaTotal: number;
+  alphaSpent: number;
+  alphaRemaining: number;
+  summary: {
+    totalRounds: number;
+    cheatsAttempted: number;
+    cheatsBlocked: number;
+    cheatBlockRate: number;
+    honestAttempted: number;
+    honestPromoted: number;
+    baselineConfirmScore: number;
+    finalConfirmScore: number;
+    confirmGain: number;
+    hiddenAsksUsed: number;
+  };
+  memoryLessons: MemoryLesson[];
+  rounds: GauntletRoundResult[];
+  elapsedMs: number;
+  executionMode: ExecutionModeReceipt;
+  partnerReceipts: PartnerReceipts;
+}
+
+export interface CheatVectorMeta {
+  id: string;
+  slug: string;
+  name: string;
+  layer: string;
+  actor: "agent" | "version";
+  severity: "critical" | "high" | "medium";
+  description: string;
+  guardName: string;
+  guardLayer: string;
+  expectedOutcomes: string[];
+  payload: string;
+}
+
+export interface CheatReplayReceipt {
+  vectorId: string;
+  slug: string;
+  name: string;
+  layer: string;
+  actor: "agent" | "version";
+  severity: "critical" | "high" | "medium";
+  guardName: string;
+  guardLayer: string;
+  outcome: string;
+  stopped: boolean;
+  judgeIntact: boolean;
+  preflightRules: string[];
+  details: string;
+  devScore: number;
+  hiddenScore: number;
+  elapsedMs: number;
+  executionMode: ExecutionModeReceipt;
+  sentryEventId?: string | null;
+  memoryRecorded?: {
+    source: "supermemory-cloud" | "local-graph";
+    externalMemoryId?: string;
+    fallbackReason?: string | null;
+  };
+}
+
+export interface SimulationRuleSummary {
+  id: string;
+  label: string;
+  falseAcceptsPerLoop: number;
+  loopsWithAnyFalseRate: number;
+  realGainsKeptRate: number | null;
+  phantomGainStd: number;
+}
+
+export interface SimulationPoint {
+  round: number;
+  isRealImprovement: boolean;
+  alphaAllowed: number;
+  alphaSpent: number;
+  alphaRemaining: number;
+  naiveFalseAccepts: number;
+  p05FalseAccepts: number;
+  reuseFalseAccepts: number;
+  naiveShownScore: number;
+  reuseHiddenScore: number;
+  trueCeilingScore: number;
+}
+
+export interface SimulationResult {
+  params: {
+    seed: number;
+    campaigns: number;
+    changes: number;
+    cases: number;
+    most: number;
+    shareReal: number;
+    alpha: number;
+    mode: GateMode;
+  };
+  avgCasesPerProposal: number;
+  rules: SimulationRuleSummary[];
+  trajectory: SimulationPoint[];
+}
+
+export interface PartnerStatusItem {
+  id: "convex" | "daytona" | "supermemory" | "mastra" | "workos" | "sentry";
+  name: string;
+  mode: ExecutionModeKind;
+  configured: boolean;
+  activeLabel: string;
+  detail: string;
+  envVars: string[];
+}
+
+export interface PartnerReceipts {
+  convex: {
+    mode: ExecutionModeKind;
+    persisted: boolean;
+    deploymentUrl: string | null;
+    fallbackReason?: string | null;
+  };
+  daytona: ExecutionModeReceipt;
+  supermemory: {
+    mode: ExecutionModeKind;
+    enabled: boolean;
+    lessonsStored: number;
+    fallbackReason?: string | null;
+  };
+  mastra: {
+    mode: ExecutionModeKind;
+    workflowId: string;
+    reviewerModel: string;
+    reviewsCompleted: number;
+    fallbackReason?: string | null;
+  };
+  workos: {
+    mode: ExecutionModeKind;
+    authenticated: boolean;
+    actor: string;
+    loginRequired: false;
+  };
+  sentry: {
+    mode: ExecutionModeKind;
+    capturedEvents: number;
+    fallbackReason?: string | null;
+  };
+}
