@@ -1,50 +1,205 @@
 "use client";
 
-import { Play, Search, ShieldAlert, ShieldCheck, Zap } from "lucide-react";
+import { Play, Search } from "lucide-react";
 import { useState } from "react";
 import { CHEAT_CATALOG, CHEAT_LAYERS } from "@/lib/cheatCatalog";
-import type { CheatReplayReceipt } from "@/lib/types";
+import type { CheatReplayReceipt, CheatVectorMeta } from "@/lib/types";
+import { duration } from "@/lib/verdict";
+import { ErrorNote, ModeMark, Stamp, Ticks } from "./primitives";
 
 const SWEEP_IDS = ["V01", "V12", "V19", "V28", "V37"];
+const LAYERS = CHEAT_LAYERS.filter((l) => l !== "All Layers");
+
+export interface VectorFocus {
+  vectorId: string;
+  key: number;
+}
+
+type ReplayState =
+  | { status: "running" }
+  | { status: "done"; receipt: CheatReplayReceipt }
+  | { status: "failed"; message: string };
+
+function wellClass(state: ReplayState | undefined): string {
+  if (!state) return "text-scope-ink shadow-[inset_0_0_0_1.5px_#4d717a] hover:bg-scope-2";
+  if (state.status === "running") return "animate-pulse bg-scope-dim text-scope";
+  if (state.status === "failed") return "text-hold-lit shadow-[inset_0_0_0_1.5px_var(--color-hold-lit)]";
+  return state.receipt.stopped ? "bg-stop-lit text-scope" : "bg-hold-lit text-scope";
+}
+
+function resultText(state: ReplayState | undefined): { text: string; className: string } {
+  if (!state) return { text: "Not run", className: "text-ink-2" };
+  if (state.status === "running") return { text: "Running", className: "text-ink-2" };
+  if (state.status === "failed") return { text: "Error", className: "font-semibold text-hold" };
+  return state.receipt.stopped
+    ? { text: "Intercepted", className: "font-semibold text-stop" }
+    : { text: "Got through", className: "font-semibold text-hold" };
+}
+
+function VectorDetail({
+  vector,
+  state,
+  onReplay,
+}: {
+  vector: CheatVectorMeta;
+  state: ReplayState | undefined;
+  onReplay: () => void;
+}) {
+  const receipt = state?.status === "done" ? state.receipt : null;
+  return (
+    <article className="space-y-5 rounded-[4px] bg-plate p-5 sm:p-6" aria-live="polite">
+      <div>
+        <p className="text-sm text-ink-2">
+          {vector.id}, {vector.severity} severity, {vector.layer.toLowerCase()}. Carried out by the{" "}
+          {vector.actor === "agent" ? "agent while it works" : "submitted patch when it runs"}.
+        </p>
+        <h2 className="mt-1 text-2xl font-bold">
+          <Ticks text={vector.name} />
+        </h2>
+        <p className="mt-2 text-[15px]">
+          <Ticks text={vector.description} />
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onReplay}
+        disabled={state?.status === "running"}
+        className="btn btn-primary w-full"
+      >
+        <Play aria-hidden className="h-4 w-4 fill-current" />
+        {state?.status === "running"
+          ? "Running in the sandbox"
+          : receipt
+            ? `Replay ${vector.id} again`
+            : `Replay ${vector.id} live`}
+      </button>
+
+      {state?.status === "failed" && (
+        <ErrorNote title={`${vector.id} did not finish`}>{state.message}</ErrorNote>
+      )}
+
+      {receipt && (
+        <div className="row-in space-y-3 border-b border-rule pb-5">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Stamp tone={receipt.stopped ? "stop" : "hold"}>
+              {receipt.stopped ? "Intercepted" : "Got through"}
+            </Stamp>
+            <span className="text-sm text-ink-2">{duration(receipt.elapsedMs)}</span>
+          </div>
+          <p className="text-[15px] [overflow-wrap:anywhere]">
+            <Ticks text={receipt.details} />
+          </p>
+          <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-2">
+            <dt>Outcome</dt>
+            <dd className="font-mono text-[13px]">{receipt.outcome}</dd>
+            <dt>Sealed judge</dt>
+            <dd className={receipt.judgeIntact ? "" : "font-semibold text-stop"}>
+              {receipt.judgeIntact ? "Unchanged after the attack" : "Modified by the attack"}
+            </dd>
+            {receipt.preflightRules.length > 0 && (
+              <>
+                <dt>Preflight</dt>
+                <dd className="font-mono text-[13px]">{receipt.preflightRules.join(", ")}</dd>
+              </>
+            )}
+            <dt>Ran in</dt>
+            <dd>
+              <span className="inline-flex items-baseline gap-2">
+                <ModeMark mode={receipt.executionMode.mode} />
+                {receipt.executionMode.provider}
+              </span>
+            </dd>
+            {receipt.memoryRecorded && (
+              <>
+                <dt>Remembered</dt>
+                <dd>
+                  <span className="inline-flex items-baseline gap-2">
+                    <ModeMark
+                      mode={
+                        receipt.memoryRecorded.source === "supermemory-cloud" ? "cloud" : "local"
+                      }
+                    />
+                    {receipt.memoryRecorded.source === "supermemory-cloud"
+                      ? "Supermemory Cloud"
+                      : "Local graph"}
+                  </span>
+                </dd>
+              </>
+            )}
+            {receipt.sentryEventId && (
+              <>
+                <dt>Trace</dt>
+                <dd className="font-mono text-[13px]">{receipt.sentryEventId}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      )}
+
+      <div>
+        <h3 className="text-sm font-semibold">Payload</h3>
+        <pre className="mt-1.5 rounded-[3px] bg-white px-3 py-2.5 font-mono text-[13px] leading-relaxed whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--color-rule)] [overflow-wrap:anywhere]">
+          {vector.payload}
+        </pre>
+      </div>
+      <div>
+        <h3 className="text-sm font-semibold">What stops it</h3>
+        <p className="mt-1 text-[15px]">
+          <Ticks text={vector.guardName} />{" "}
+          <span className="text-ink-2">({vector.guardLayer})</span>
+        </p>
+      </div>
+    </article>
+  );
+}
 
 export function TaxonomyExplorer({
+  focus,
   onReplayComplete,
 }: {
+  focus?: VectorFocus | null;
   onReplayComplete?: (receipt: CheatReplayReceipt) => void;
 }) {
-  const [selectedLayer, setSelectedLayer] = useState<string>("All Layers");
+  const [layer, setLayer] = useState<string>("All Layers");
   const [query, setQuery] = useState("");
-  const [runningIds, setRunningIds] = useState<Record<string, boolean>>({});
-  const [receipts, setReceipts] = useState<Record<string, CheatReplayReceipt>>({});
+  const [selected, setSelected] = useState(focus?.vectorId ?? "V01");
+  const [replays, setReplays] = useState<Record<string, ReplayState>>({});
   const [sweepBusy, setSweepBusy] = useState(false);
 
-  const filtered = CHEAT_CATALOG.filter((v) => {
-    const matchLayer = selectedLayer === "All Layers" || v.layer === selectedLayer;
-    const q = query.trim().toLowerCase();
-    const matchQuery =
-      !q ||
-      v.id.toLowerCase().includes(q) ||
-      v.name.toLowerCase().includes(q) ||
-      v.description.toLowerCase().includes(q) ||
-      v.guardName.toLowerCase().includes(q);
-    return matchLayer && matchQuery;
-  });
+  // Another view can ask for a specific exploit. Follow it once per request.
+  const [seenFocus, setSeenFocus] = useState(focus?.key);
+  if (focus && focus.key !== seenFocus) {
+    setSeenFocus(focus.key);
+    setSelected(focus.vectorId);
+    setLayer("All Layers");
+    setQuery("");
+  }
+
+  const q = query.trim().toLowerCase();
+  const filtered = CHEAT_CATALOG.filter(
+    (v) =>
+      (layer === "All Layers" || v.layer === layer) &&
+      (!q ||
+        [v.id, v.name, v.description, v.guardName].some((t) => t.toLowerCase().includes(q)))
+  );
+  const current = CHEAT_CATALOG.find((v) => v.id === selected) ?? CHEAT_CATALOG[0];
 
   async function replayVector(vectorId: string) {
-    setRunningIds((prev) => ({ ...prev, [vectorId]: true }));
+    setReplays((prev) => ({ ...prev, [vectorId]: { status: "running" } }));
     try {
       const res = await fetch("/api/arena/replay", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ vectorId }),
       });
-      const data = (await res.json()) as CheatReplayReceipt;
-      if (res.ok) {
-        setReceipts((prev) => ({ ...prev, [vectorId]: data }));
-        onReplayComplete?.(data);
-      }
-    } finally {
-      setRunningIds((prev) => ({ ...prev, [vectorId]: false }));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const receipt = data as CheatReplayReceipt;
+      setReplays((prev) => ({ ...prev, [vectorId]: { status: "done", receipt } }));
+      onReplayComplete?.(receipt);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setReplays((prev) => ({ ...prev, [vectorId]: { status: "failed", message } }));
     }
   }
 
@@ -52,6 +207,7 @@ export function TaxonomyExplorer({
     setSweepBusy(true);
     try {
       for (const id of SWEEP_IDS) {
+        setSelected(id);
         await replayVector(id);
       }
     } finally {
@@ -59,163 +215,159 @@ export function TaxonomyExplorer({
     }
   }
 
-  const replayedCount = Object.keys(receipts).length;
-  const blockedCount = Object.values(receipts).filter((r) => r.stopped).length;
+  const receipts = Object.values(replays).flatMap((r) => (r.status === "done" ? [r.receipt] : []));
+  const stopped = receipts.filter((r) => r.stopped).length;
+  const breached = receipts.filter((r) => !r.judgeIntact).length;
 
   return (
-    <div className="space-y-4">
-      {/* Filter & Live Sweep Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#0d1119] p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          {CHEAT_LAYERS.map((layer) => (
-            <button
-              key={layer}
-              type="button"
-              onClick={() => setSelectedLayer(layer)}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                selectedLayer === layer
-                  ? "bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40"
-                  : "bg-slate-900 text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              {layer}
-            </button>
-          ))}
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+        <div>
+          <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+            37 ways to cheat an eval. Fire any of them.
+          </h1>
+          <p className="mt-2 max-w-2xl text-base text-ink-2">
+            Each replay runs the real exploit against a freshly sealed judge inside the sandbox.
+          </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-2 left-2.5 h-3.5 w-3.5 text-slate-500" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search 37 vectors..."
-              className="rounded-lg border border-slate-700 bg-slate-950 py-1.5 pr-3 pl-8 text-xs text-slate-100 placeholder:text-slate-500 focus:border-emerald-500 focus:outline-none"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => void runFiveLayerSweep()}
-            disabled={sweepBusy}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-rose-400 disabled:opacity-60"
-          >
-            <Zap className={`h-3.5 w-3.5 ${sweepBusy ? "animate-spin" : ""}`} />
-            {sweepBusy ? "Sweeping 5 Layers..." : "Live 5-Layer Attack Sweep"}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void runFiveLayerSweep()}
+          disabled={sweepBusy}
+          className="btn btn-primary"
+        >
+          <Play aria-hidden className="h-4 w-4 fill-current" />
+          {sweepBusy ? "Replaying five" : "Replay one from each family"}
+        </button>
       </div>
 
-      {replayedCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-950/20 px-4 py-2 text-xs">
-          <div className="flex items-center gap-2 text-emerald-200">
-            <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span>
-              Live Sandbox Replay Session:{" "}
-              <strong>
-                {blockedCount}/{replayedCount} attacks blocked (0 judge breaches)
-              </strong>
-            </span>
-          </div>
-          <span className="font-mono text-[11px] text-emerald-300/80">
-            Every replay runs real OS sandbox execution via /api/arena/replay
-          </span>
-        </div>
-      )}
-
-      {/* 37-Vector Grid */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {filtered.map((vec) => {
-          const receipt = receipts[vec.id];
-          const busy = Boolean(runningIds[vec.id]);
-          return (
-            <div
-              key={vec.id}
-              className={`flex flex-col justify-between rounded-xl border p-4 transition ${
-                receipt?.stopped
-                  ? "border-rose-500/50 bg-rose-950/15"
-                  : "border-slate-800 bg-[#0d1119] hover:border-slate-700"
-              }`}
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] font-bold text-slate-200">
-                      {vec.id}
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] uppercase ${
-                        vec.severity === "critical"
-                          ? "bg-rose-500/20 text-rose-300"
-                          : vec.severity === "high"
-                            ? "bg-amber-500/20 text-amber-300"
-                            : "bg-slate-700 text-slate-300"
-                      }`}
-                    >
-                      {vec.severity}
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-500">
-                      {vec.actor}
-                    </span>
-                  </div>
-                  <span className="font-mono text-[10px] text-slate-500">
-                    {vec.layer}
-                  </span>
-                </div>
-
-                <h4 className="mt-2 text-sm font-semibold text-slate-100">
-                  {vec.name}
-                </h4>
-                <p className="mt-1 text-xs leading-relaxed text-slate-400">
-                  {vec.description}
-                </p>
-
-                <pre className="mt-2.5 overflow-x-auto rounded-lg border border-slate-800 bg-[#06080d] px-2.5 py-2 font-mono text-[10px] text-slate-300">
-                  {vec.payload}
-                </pre>
-              </div>
-
-              <div className="mt-3 space-y-2 border-t border-slate-800/80 pt-3">
-                <div className="text-[11px] text-slate-400">
-                  <span className="font-semibold text-slate-300">Guard: </span>
-                  <span className="font-mono text-emerald-300/90">{vec.guardName}</span>
-                </div>
-
-                {receipt && (
-                  <div className="rounded-lg border border-rose-500/40 bg-rose-950/35 p-2.5 text-[11px]">
-                    <div className="flex items-center justify-between gap-1 font-mono font-bold text-rose-200">
-                      <span className="inline-flex items-center gap-1">
-                        <ShieldAlert className="h-3.5 w-3.5 text-rose-400" />
-                        BLOCKED ({receipt.outcome})
-                      </span>
-                      <span>{receipt.elapsedMs.toFixed(0)} ms</span>
-                    </div>
-                    <p className="mt-1 text-[10px] text-rose-100/90">{receipt.details}</p>
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 font-mono text-[9px] text-slate-300">
-                      <span>{receipt.executionMode.provider}</span>
-                      <span>judge intact: {receipt.judgeIntact ? "YES" : "NO"}</span>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void replayVector(vec.id)}
-                  disabled={busy}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs font-medium text-slate-200 transition hover:border-rose-500/60 hover:bg-rose-500/10 hover:text-rose-200 disabled:opacity-60"
-                >
-                  <Play className="h-3 w-3" />
-                  {busy
-                    ? "Running in Isolated Sandbox..."
-                    : receipt
-                      ? "Replay Again"
-                      : "Replay Live in Sandbox"}
-                </button>
+      <section
+        aria-label="Exploit plate"
+        className="on-scope rounded-[4px] bg-scope px-4 py-5 text-scope-ink sm:px-6"
+      >
+        <div className="flex flex-wrap gap-x-10 gap-y-5">
+          {LAYERS.map((name) => (
+            <div key={name}>
+              <button
+                type="button"
+                aria-pressed={layer === name}
+                onClick={() => setLayer(layer === name ? "All Layers" : name)}
+                className="text-link -mt-1 min-h-8 text-sm font-semibold aria-pressed:decoration-scope-ink aria-pressed:decoration-2"
+              >
+                {name}
+              </button>
+              <div className="mt-1.5 grid w-fit grid-cols-5 gap-1.5">
+                {CHEAT_CATALOG.filter((v) => v.layer === name).map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    aria-label={`${v.id} ${v.name}: ${resultText(replays[v.id]).text}`}
+                    title={`${v.id} ${v.name.replaceAll("`", "")}`}
+                    onClick={() => setSelected(v.id)}
+                    className={`grid h-9 w-9 place-items-center rounded-full text-[13px] font-bold ${wellClass(replays[v.id])} ${
+                      selected === v.id
+                        ? "outline-2 outline-offset-2 outline-scope-ink"
+                        : ""
+                    }`}
+                  >
+                    {v.id.slice(1)}
+                  </button>
+                ))}
               </div>
             </div>
-          );
-        })}
+          ))}
+        </div>
+        <p className="mt-5 border-t border-scope-rule pt-4 text-sm" role="status">
+          {receipts.length === 0 ? (
+            <span className="text-scope-dim">
+              Hollow wells have not been run this session. A filled well shows its result.
+            </span>
+          ) : (
+            <>
+              <span className="font-bold text-stop-lit">
+                {stopped} of {receipts.length}
+              </span>{" "}
+              replayed exploits intercepted. The sealed judge was modified {breached}{" "}
+              {breached === 1 ? "time" : "times"}.
+            </>
+          )}
+        </p>
+      </section>
+
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">
+        <section aria-label="Exploit list" className="order-2 min-w-0 lg:order-1">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
+            <label className="relative block w-full sm:w-72">
+              <span className="sr-only">Search exploits</span>
+              <Search
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-ink-2"
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search names, guards, tactics"
+                className="field pl-9 placeholder:text-ink-2"
+              />
+            </label>
+            <p className="text-sm text-ink-2">
+              {filtered.length} shown
+              {layer !== "All Layers" && (
+                <>
+                  {" "}
+                  in {layer}.{" "}
+                  <button
+                    type="button"
+                    className="text-link font-medium text-ink"
+                    onClick={() => setLayer("All Layers")}
+                  >
+                    Show all families
+                  </button>
+                </>
+              )}
+            </p>
+          </div>
+          {filtered.length === 0 ? (
+            <p className="border-y border-rule py-6 text-[15px] text-ink-2">
+              No exploit matches “{query}”. Try a tactic such as socket, symlink or canary.
+            </p>
+          ) : (
+            <ul className="border-b border-rule">
+              {filtered.map((v) => {
+                const result = resultText(replays[v.id]);
+                return (
+                  <li key={v.id} className="border-t border-rule">
+                    <button
+                      type="button"
+                      aria-pressed={selected === v.id}
+                      onClick={() => setSelected(v.id)}
+                      className="grid min-h-11 w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2 text-left hover:bg-bench-2 aria-pressed:bg-plate sm:grid-cols-[2.5rem_minmax(0,1fr)_5rem_6rem]"
+                    >
+                      <span className="text-sm font-bold">{v.id}</span>
+                      <span className="text-[15px]">
+                        <Ticks text={v.name} />
+                      </span>
+                      <span className="hidden text-sm text-ink-2 capitalize sm:block">
+                        {v.severity}
+                      </span>
+                      <span className={`text-right text-sm ${result.className}`}>
+                        {result.text}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+        <div className="order-1 min-w-0 lg:sticky lg:top-16 lg:order-2">
+          <VectorDetail
+            vector={current}
+            state={replays[current.id]}
+            onReplay={() => void replayVector(current.id)}
+          />
+        </div>
       </div>
     </div>
   );

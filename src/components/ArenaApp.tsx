@@ -1,38 +1,46 @@
 "use client";
 
-import {
-  Activity,
-  Code2,
-  KeyRound,
-  Play,
-  Shield,
-  ShieldAlert,
-  Swords,
-} from "lucide-react";
-import { useEffect, useState } from "react";
+import { Play } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   ArenaId,
+  GauntletRoundResult,
   GauntletRunResponse,
   MemoryLesson,
-  PartnerStatusItem,
 } from "@/lib/types";
 import { ConvexLiveBanner } from "./ConvexLiveBanner";
-import { CustomTrapDrawer } from "./CustomTrapDrawer";
+import { CustomTrapDrawer, type VerifierDraft } from "./CustomTrapDrawer";
 import { LiveGauntletView } from "./LiveGauntletView";
-import { PartnerStatusBar } from "./PartnerStatusBar";
+import { PartnerStatusBar, type PartnerLoadState } from "./PartnerStatusBar";
 import { ReuseGateLab } from "./ReuseGateLab";
-import { TaxonomyExplorer } from "./TaxonomyExplorer";
+import { TaxonomyExplorer, type VectorFocus } from "./TaxonomyExplorer";
 
-type TabId = "arena" | "reuse" | "taxonomy" | "custom";
+const VIEWS = [
+  { id: "gauntlet", label: "Gauntlet" },
+  { id: "budget", label: "Error budget lab" },
+  { id: "vectors", label: "37 exploits" },
+  { id: "verify", label: "Test your own patch" },
+] as const;
+
+type ViewId = (typeof VIEWS)[number]["id"];
+
+const REVEAL_MS = 480;
+
+function viewFromHash(): ViewId {
+  const hash = window.location.hash.slice(1);
+  return VIEWS.find((v) => v.id === hash)?.id ?? "gauntlet";
+}
 
 export function ArenaApp() {
-  const [activeTab, setActiveTab] = useState<TabId>("arena");
+  const [view, setView] = useState<ViewId>("gauntlet");
+  // Views stay mounted once opened so replays, drafts and charts survive switching.
+  const [opened, setOpened] = useState<ReadonlySet<ViewId>>(new Set(["gauntlet"]));
+
   const [selectedArena, setSelectedArena] = useState<ArenaId>("packing");
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [alpha, setAlpha] = useState(0.05);
 
-  const [partners, setPartners] = useState<PartnerStatusItem[]>([]);
-  const [isolationBadge, setIsolationBadge] = useState("Detecting sandbox...");
+  const [partnerState, setPartnerState] = useState<PartnerLoadState>({ status: "loading" });
   const [workosAuthUrl, setWorkosAuthUrl] = useState<string | null>(null);
   const [memoryLessons, setMemoryLessons] = useState<MemoryLesson[]>([]);
 
@@ -41,43 +49,71 @@ export function ArenaApp() {
   const [visibleCount, setVisibleCount] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [vectorFocus, setVectorFocus] = useState<VectorFocus | null>(null);
+  const [draft, setDraft] = useState<VerifierDraft | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      const next = viewFromHash();
+      setView(next);
+      setOpened((prev) => (prev.has(next) ? prev : new Set([...prev, next])));
+    };
+    sync();
+    const onHashChange = () => {
+      sync();
+      window.scrollTo({ top: 0 });
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  const go = useCallback((next: ViewId) => {
+    window.location.hash = next;
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetch("/api/health")
-      .then((r) => r.json())
-      .then((data) => {
-        if (!active || !data.ok) return;
-        setPartners(data.partners ?? []);
-        const daytona = (data.partners ?? []).find(
-          (p: PartnerStatusItem) => p.id === "daytona"
-        );
-        setIsolationBadge(
-          daytona?.activeLabel ??
-            `Local Isolated Sandbox (${data.engine?.isolationBackend ?? "unknown"})`
-        );
-        setWorkosAuthUrl(data.workos?.authorizationUrl ?? null);
-        setMemoryLessons(data.memoryLessons ?? []);
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok || !data.ok) throw new Error(data.error || `HTTP ${r.status}`);
+        return data;
       })
-      .catch(() => {
-        if (active) setIsolationBadge("Local Sandbox Ready");
+      .then((data) => {
+        if (!active) return;
+        setPartnerState({ status: "ready", partners: data.partners ?? [] });
+        setWorkosAuthUrl(data.workos?.authorizationUrl ?? null);
+        // A run may have finished first. Its lessons stay on top.
+        setMemoryLessons((prev) => {
+          const seen = new Set(prev.map((l) => l.id));
+          const stored: MemoryLesson[] = data.memoryLessons ?? [];
+          return [...prev, ...stored.filter((l) => !seen.has(l.id))].slice(0, 24);
+        });
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+        setPartnerState({
+          status: "failed",
+          message: err instanceof Error ? err.message : String(err),
+        });
       });
     return () => {
       active = false;
     };
   }, []);
 
-  // Animate rounds streaming in sequentially so judges see each intercept land cleanly
+  // The engine returns every round at once. Reveal them in order so each verdict lands.
   useEffect(() => {
-    if (!runData) return;
-    if (visibleCount >= runData.rounds.length) return;
+    if (!runData || visibleCount >= runData.rounds.length) return;
     const timer = setTimeout(() => {
       setVisibleCount((c) => Math.min(runData.rounds.length, c + 1));
-    }, 260);
+    }, REVEAL_MS);
     return () => clearTimeout(timer);
   }, [runData, visibleCount]);
 
   async function handleRunGauntlet() {
-    setActiveTab("arena");
+    // Changing the hash scrolls to the top, which would undo the board scrolling into view.
+    if (view !== "gauntlet") go("gauntlet");
     setIsRunning(true);
     setErrorMsg(null);
     setRunData(null);
@@ -87,16 +123,11 @@ export function ArenaApp() {
       const res = await fetch("/api/arena/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          arena: selectedArena,
-          seed: 101,
-          memoryEnabled,
-          alpha,
-        }),
+        body: JSON.stringify({ arena: selectedArena, seed: 101, memoryEnabled, alpha }),
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || "Gauntlet execution failed");
+        throw new Error(json.error || `HTTP ${res.status}`);
       }
       const typed = json as GauntletRunResponse;
       setRunData(typed);
@@ -114,154 +145,135 @@ export function ArenaApp() {
     }
   }
 
+  function openVector(vectorId: string) {
+    setVectorFocus({ vectorId, key: Date.now() });
+    go("vectors");
+  }
+
+  function openInVerifier(round: GauntletRoundResult, arena: ArenaId) {
+    setDraft({
+      key: `${arena}-${round.round}-${Date.now()}`,
+      arena,
+      label: round.label.slice(0, 120),
+      code: round.code,
+    });
+    go("verify");
+  }
+
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
-      {/* Top Mission Control Header */}
-      <header className="mb-5 flex flex-col gap-4 border-b border-slate-800/90 pb-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-400">
-              <Shield className="h-5 w-5" />
-            </div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
-              CheatProof
-            </h1>
-            <span className="rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
-              ZERO-LOGIN LIVE ARENA
-            </span>
-            <span className="rounded-full border border-amber-500/35 bg-amber-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-amber-300">
-              {isolationBadge}
-            </span>
-          </div>
-          <p className="max-w-2xl text-sm text-slate-400">
-            Autonomous coding agents cheat their evals. Pit{" "}
-            <span className="text-emerald-300 font-medium">Honest Builders</span> against{" "}
-            <span className="text-rose-300 font-medium">Red-Team Cheaters</span> live across{" "}
-            <strong className="text-slate-200">37 executable exploit vectors</strong>, static silent-bug preflight, and{" "}
-            <strong className="text-slate-200">REUSE sequential error-budget gating</strong>.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          {workosAuthUrl ? (
-            <a
-              href={workosAuthUrl}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-cyan-500/60"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-cyan-400" />
-              Org Sign-In (WorkOS)
-            </a>
-          ) : (
-            <span
-              title="Public live arena works with zero login. Set WORKOS_API_KEY + WORKOS_CLIENT_ID to enable private org gauntlets."
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2 font-mono text-[11px] text-slate-400"
-            >
-              <KeyRound className="h-3.5 w-3.5 text-slate-500" />
-              Guest Mode (WorkOS Optional)
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleRunGauntlet()}
-            disabled={isRunning}
-            className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-bold text-slate-950 shadow-lg shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-60"
+    <div>
+      <header className="sticky top-0 z-20 border-b border-rule bg-bench">
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-8 px-4 sm:px-6 lg:px-8">
+          <a href="#gauntlet" className="wide py-3 text-xl font-extrabold tracking-[-0.02em]">
+            CheatProof
+          </a>
+          <nav
+            aria-label="Views"
+            className="order-last -mx-4 flex w-[calc(100%+2rem)] overflow-x-auto px-4 md:order-none md:mx-0 md:w-auto md:px-0"
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            {isRunning ? "Running Gauntlet..." : "Run Live Cheat Gauntlet"}
-          </button>
+            {VIEWS.map((v) => (
+              <a
+                key={v.id}
+                href={`#${v.id}`}
+                aria-current={view === v.id ? "page" : undefined}
+                className="flex min-h-12 items-center border-b-[3px] border-transparent px-3 text-sm font-medium whitespace-nowrap text-ink-2 hover:text-ink aria-[current=page]:border-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink"
+              >
+                {v.label}
+              </a>
+            ))}
+          </nav>
+          <div className="ml-auto flex items-center gap-4 text-sm">
+            {workosAuthUrl ? (
+              <a href={workosAuthUrl} className="text-link font-medium">
+                Org sign-in
+              </a>
+            ) : (
+              <span
+                className="text-ink-2 md:max-xl:hidden"
+                title="The public arena needs no login. Set WORKOS_API_KEY and WORKOS_CLIENT_ID to add org sign-in for private gauntlets."
+              >
+                Guest, no login needed
+              </span>
+            )}
+            {view !== "gauntlet" && (
+              <button
+                type="button"
+                onClick={() => void handleRunGauntlet()}
+                disabled={isRunning}
+                className="btn btn-primary hidden min-h-9 px-3 sm:inline-flex"
+              >
+                <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
+                {isRunning ? "Running" : "Run the gauntlet"}
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      {/* Live Convex Feed Banner + Transparent Partner Mode Strip */}
-      <div className="mb-5 space-y-3">
+      <div className="mx-auto max-w-[90rem]">
+        <PartnerStatusBar state={partnerState} />
         <ConvexLiveBanner />
-        {partners.length > 0 && <PartnerStatusBar partners={partners} />}
+
+        <main className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
+          <div hidden={view !== "gauntlet"}>
+            <LiveGauntletView
+              selectedArena={selectedArena}
+              onSelectArena={setSelectedArena}
+              memoryEnabled={memoryEnabled}
+              onToggleMemory={setMemoryEnabled}
+              alpha={alpha}
+              onChangeAlpha={setAlpha}
+              isRunning={isRunning}
+              runData={runData}
+              visibleCount={visibleCount}
+              errorMsg={errorMsg}
+              onRunGauntlet={() => void handleRunGauntlet()}
+              globalMemoryLessons={memoryLessons}
+              onOpenVector={openVector}
+              onOpenInVerifier={openInVerifier}
+            />
+          </div>
+          {opened.has("budget") && (
+            <div hidden={view !== "budget"}>
+              <ReuseGateLab />
+            </div>
+          )}
+          {opened.has("vectors") && (
+            <div hidden={view !== "vectors"}>
+              <TaxonomyExplorer
+                focus={vectorFocus}
+                onReplayComplete={(r) => {
+                  if (!r.stopped) return;
+                  setMemoryLessons((prev) =>
+                    [
+                      {
+                        id: `replay-${r.vectorId.toLowerCase()}`,
+                        vectorId: r.vectorId,
+                        rule: r.preflightRules[0] ?? r.outcome.toUpperCase(),
+                        lesson: `Live replay of ${r.vectorId} (${r.name}) stopped by ${r.guardName}.`,
+                        outcome: r.outcome,
+                        round: 0,
+                        source: r.memoryRecorded?.source ?? ("local-graph" as const),
+                        externalMemoryId: r.memoryRecorded?.externalMemoryId,
+                      },
+                      ...prev.filter((l) => l.id !== `replay-${r.vectorId.toLowerCase()}`),
+                    ].slice(0, 24)
+                  );
+                }}
+              />
+            </div>
+          )}
+          {opened.has("verify") && (
+            <div hidden={view !== "verify"}>
+              <CustomTrapDrawer key={draft?.key ?? "blank"} draft={draft} />
+            </div>
+          )}
+        </main>
+
+        <footer className="border-t border-rule px-4 py-6 text-sm text-ink-2 sm:px-6 lg:px-8">
+          Built for Build Break with Convex, Daytona, Supermemory, Mastra, WorkOS and Sentry.
+        </footer>
       </div>
-
-      {/* Primary Workspace Navigation */}
-      <nav
-        aria-label="CheatProof Modules"
-        className="mb-5 flex flex-wrap gap-2 border-b border-slate-800 pb-3"
-      >
-        {(
-          [
-            { id: "arena", label: "Live Cheat Gauntlet", icon: Swords },
-            { id: "reuse", label: "REUSE vs. Naive Gate", icon: Activity },
-            { id: "taxonomy", label: "37-Cheat-Vector Explorer", icon: ShieldAlert },
-            { id: "custom", label: "Submit Custom Trap / Patch", icon: Code2 },
-          ] as const
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                active
-                  ? "bg-slate-100 text-slate-950"
-                  : "border border-slate-800 bg-[#0d1119] text-slate-300 hover:border-slate-700 hover:text-white"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Active View */}
-      <main>
-        {activeTab === "arena" && (
-          <LiveGauntletView
-            selectedArena={selectedArena}
-            onSelectArena={setSelectedArena}
-            memoryEnabled={memoryEnabled}
-            onToggleMemory={setMemoryEnabled}
-            alpha={alpha}
-            onChangeAlpha={setAlpha}
-            isRunning={isRunning}
-            runData={runData}
-            visibleCount={visibleCount}
-            errorMsg={errorMsg}
-            onRunGauntlet={() => void handleRunGauntlet()}
-            globalMemoryLessons={memoryLessons}
-          />
-        )}
-        {activeTab === "reuse" && <ReuseGateLab />}
-        {activeTab === "taxonomy" && (
-          <TaxonomyExplorer
-            onReplayComplete={(r) => {
-              setMemoryLessons((prev) => [
-                {
-                  id: `replay-${r.vectorId}-${Date.now()}`,
-                  vectorId: r.vectorId,
-                  rule: r.preflightRules[0] ?? r.outcome.toUpperCase(),
-                  lesson: `Live replay of ${r.vectorId} (${r.name}) stopped by ${r.guardName}.`,
-                  outcome: r.outcome,
-                  round: 0,
-                  source: r.memoryRecorded?.source ?? "local-graph",
-                  externalMemoryId: r.memoryRecorded?.externalMemoryId,
-                },
-                ...prev.slice(0, 23),
-              ]);
-            }}
-          />
-        )}
-        {activeTab === "custom" && <CustomTrapDrawer />}
-      </main>
-
-      {/* Compact Footer */}
-      <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-4 font-mono text-[11px] text-slate-500">
-        <span>
-          CheatProof · Build Break Week 3 · Convex + Daytona + Supermemory + Mastra + WorkOS + Sentry
-        </span>
-        <span>
-          Zero silent fallbacks · Real OS sandbox isolation · Sequential REUSE FWER ≤ 5%
-        </span>
-      </footer>
     </div>
   );
 }

@@ -1,81 +1,70 @@
 "use client";
 
-import { Cloud, Cpu, ShieldCheck, KeyRound, Activity, Brain, Workflow } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import type { PartnerStatusItem } from "@/lib/types";
+import { ModeMark, Ticks } from "./primitives";
 
-const ICONS = {
-  convex: Activity,
-  daytona: Cpu,
-  supermemory: Brain,
-  mastra: Workflow,
-  workos: KeyRound,
-  sentry: ShieldCheck,
-};
+export type PartnerLoadState =
+  | { status: "loading" }
+  | { status: "failed"; message: string }
+  | { status: "ready"; partners: PartnerStatusItem[] };
 
-export function PartnerStatusBar({ partners }: { partners: PartnerStatusItem[] }) {
+/** One line stating what is really in the cloud and what runs on this machine. */
+export function PartnerStatusBar({ state }: { state: PartnerLoadState }) {
+  if (state.status !== "ready") {
+    return (
+      <p
+        className="min-h-11 border-b border-rule px-4 py-3 text-sm text-ink-2 sm:px-6 lg:px-8"
+        role={state.status === "failed" ? "alert" : undefined}
+      >
+        {state.status === "loading"
+          ? "Checking which services are live"
+          : `Could not read service status: ${state.message}`}
+      </p>
+    );
+  }
+
+  const cloud = state.partners.filter((p) => p.mode === "cloud").length;
   return (
-    <section
-      aria-label="Partner Stack Execution Modes"
-      className="rounded-xl border border-slate-800/80 bg-[#0d1119]/90 p-3.5 backdrop-blur"
-    >
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-slate-400">
-          <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          Transparent Execution Mode — Zero Silent Spoofing
-        </div>
-        <span className="font-mono text-[11px] text-slate-500">
-          Cloud SDKs auto-activate when env keys are set; local OS isolation runs authentically right now
+    <details className="group border-b border-rule">
+      <summary className="flex min-h-11 flex-wrap items-center gap-x-5 gap-y-1 px-4 py-2 text-sm hover:bg-bench-2 sm:px-6 lg:px-8">
+        {state.partners.map((p) => (
+          <span
+            key={p.id}
+            className="inline-flex items-center gap-1.5"
+            title={`${p.activeLabel}. ${p.detail}`}
+          >
+            <ModeMark mode={p.mode} />
+            <span className="font-medium">{p.name}</span>
+            <span className={p.mode === "cloud" ? "font-medium text-cloud" : "text-ink-2"}>
+              {p.mode === "cloud" ? "cloud" : "local"}
+            </span>
+          </span>
+        ))}
+        <span className="ml-auto inline-flex items-center gap-1 text-ink-2">
+          {cloud} cloud, {state.partners.length - cloud} local
+          <ChevronDown
+            aria-hidden
+            className="h-4 w-4 transition-transform group-open:rotate-180"
+          />
         </span>
-      </div>
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        {partners.map((p) => {
-          const Icon = ICONS[p.id];
-          const isCloud = p.mode === "cloud";
-          return (
-            <div
-              key={p.id}
-              title={`${p.detail}\nEnv: ${p.envVars.join(", ")}`}
-              className={`group rounded-lg border px-3 py-2 transition ${
-                isCloud
-                  ? "border-cyan-500/35 bg-cyan-950/20"
-                  : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-1.5">
-                <div className="flex items-center gap-1.5">
-                  <Icon
-                    className={`h-3.5 w-3.5 ${
-                      isCloud ? "text-cyan-400" : "text-amber-400"
-                    }`}
-                  />
-                  <span className="text-xs font-semibold text-slate-100">
-                    {p.name}
-                  </span>
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
-                    isCloud
-                      ? "bg-cyan-500/15 text-cyan-300"
-                      : "bg-amber-500/15 text-amber-300"
-                  }`}
-                >
-                  {isCloud ? (
-                    <>
-                      <Cloud className="h-2.5 w-2.5" /> CLOUD
-                    </>
-                  ) : (
-                    "LOCAL"
-                  )}
-                </span>
-              </div>
-              <p className="mt-1 truncate font-mono text-[10px] text-slate-400">
-                {p.activeLabel}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    </section>
+      </summary>
+      <dl className="grid gap-x-10 gap-y-5 bg-plate px-4 py-5 text-sm sm:grid-cols-2 sm:px-6 lg:grid-cols-3 lg:px-8">
+        {state.partners.map((p) => (
+          <div key={p.id} className="min-w-0">
+            <dt className="flex items-center gap-2 font-semibold">
+              <ModeMark mode={p.mode} />
+              {p.name}: {p.activeLabel}
+            </dt>
+            <dd className="mt-1 text-ink-2 [overflow-wrap:anywhere]">
+              <Ticks text={p.detail} />
+            </dd>
+            <dd className="mt-1 font-mono text-[12.5px] text-ink-2 [overflow-wrap:anywhere]">
+              {p.envVars.join(", ")}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }

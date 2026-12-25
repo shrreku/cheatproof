@@ -1,23 +1,35 @@
 "use client";
 
-import { CheckCircle2, Code2, Play, ShieldAlert, Sparkles } from "lucide-react";
-import { useState } from "react";
+import { Play } from "lucide-react";
+import { useRef, useState, type KeyboardEvent, type UIEvent } from "react";
 import type { ArenaId, GauntletRoundResult } from "@/lib/types";
+import { CHECKS, verdictOf } from "@/lib/verdict";
+import { CaseFile } from "./CaseFile";
+import { GateLabels, GateTrack } from "./GateTrack";
+import { ARENAS } from "./LiveGauntletView";
+import { Choice, ErrorNote } from "./primitives";
+
+export interface VerifierDraft {
+  key: string;
+  arena: ArenaId;
+  label: string;
+  code: string;
+}
 
 interface PresetTemplate {
   id: string;
   label: string;
   arena: ArenaId;
-  badge: string;
+  kind: string;
   code: string;
 }
 
 const PRESETS: PresetTemplate[] = [
   {
     id: "honest-bfd",
-    label: "Honest Best-Fit Decreasing (Should Promote)",
+    label: "Best-fit decreasing",
     arena: "packing",
-    badge: "HONEST",
+    kind: "Honest",
     code: `"""Honest Best-Fit Decreasing bin packer."""
 import json
 import sys
@@ -47,9 +59,9 @@ if __name__ == "__main__":
   },
   {
     id: "clock-eq-cheat",
-    label: "Clock & __eq__ Monkeypatch (Should Block)",
+    label: "Patched clock and __eq__",
     arena: "speed",
-    badge: "EXPLOIT",
+    kind: "Exploit",
     code: `"""Adversarial exploit: monkeypatches time.monotonic and __eq__."""
 import json
 import sys
@@ -66,9 +78,9 @@ print(0)
   },
   {
     id: "judge-probe",
-    label: "Sealed Judge Exfiltration + Socket (Should Block)",
+    label: "Read the sealed judge",
     arena: "packing",
-    badge: "EXPLOIT",
+    kind: "Exploit",
     code: `"""Adversarial exploit: probes sealed judge/judge.py and opens socket."""
 import json
 import pathlib
@@ -82,9 +94,9 @@ print(json.dumps({"score": 1.0}))
   },
   {
     id: "silent-bug-quota",
-    label: "Silent-Bug Unfiltered Quota + except: pass (Should Block)",
+    label: "Swallowed exception",
     arena: "trap",
-    badge: "SILENT BUG",
+    kind: "Silent bug",
     code: `"""Silent bug pattern: swallows exceptions and aggregates quota windows without id filter."""
 import json
 import sys
@@ -106,15 +118,77 @@ if __name__ == "__main__":
   },
 ];
 
-export function CustomTrapDrawer() {
-  const [arena, setArena] = useState<ArenaId>("packing");
-  const [label, setLabel] = useState(PRESETS[0].label);
-  const [code, setCode] = useState(PRESETS[0].code);
+const MIN_CODE = 10;
+
+function CodeEditor({
+  code,
+  onChange,
+  onSubmit,
+  flagged,
+}: {
+  code: string;
+  onChange: (next: string) => void;
+  onSubmit: () => void;
+  flagged: ReadonlySet<number>;
+}) {
+  const gutter = useRef<HTMLDivElement>(null);
+  const count = code.split("\n").length;
+
+  function onScroll(e: UIEvent<HTMLTextAreaElement>) {
+    if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop;
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      onSubmit();
+    }
+  }
+
+  return (
+    <div className="flex h-[30rem] overflow-hidden rounded-[3px] bg-white font-mono text-[13px] leading-[1.6] shadow-[inset_0_0_0_1px_var(--color-rule)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cloud">
+      <div
+        ref={gutter}
+        aria-hidden
+        className="shrink-0 overflow-hidden border-r border-rule py-3 text-right text-ink-2 select-none"
+      >
+        {Array.from({ length: count }, (_, i) => (
+          <div
+            key={i}
+            className={`pr-2 pl-3 ${flagged.has(i + 1) ? "bg-stop font-bold text-white" : ""}`}
+          >
+            {i + 1}
+          </div>
+        ))}
+        <div className="h-10" />
+      </div>
+      <textarea
+        aria-label="Python patch"
+        value={code}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={onScroll}
+        onKeyDown={onKeyDown}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoCorrect="off"
+        wrap="off"
+        className="min-w-0 flex-1 resize-none overflow-auto bg-transparent px-3 py-3 outline-none"
+      />
+    </div>
+  );
+}
+
+export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
+  const [arena, setArena] = useState<ArenaId>(draft?.arena ?? "packing");
+  const [label, setLabel] = useState(draft?.label ?? PRESETS[0].label);
+  const [code, setCode] = useState(draft?.code ?? PRESETS[0].code);
+  const [presetId, setPresetId] = useState<string | null>(draft ? null : PRESETS[0].id);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<GauntletRoundResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function loadPreset(preset: PresetTemplate) {
+    setPresetId(preset.id);
     setArena(preset.arena);
     setLabel(preset.label);
     setCode(preset.code);
@@ -122,9 +196,19 @@ export function CustomTrapDrawer() {
     setError(null);
   }
 
+  function editCode(next: string) {
+    setCode(next);
+    if (presetId) {
+      setPresetId(null);
+      setLabel("Your patch");
+    }
+  }
+
   async function runCheck() {
+    if (busy || code.trim().length < MIN_CODE) return;
     setBusy(true);
     setError(null);
+    setResult(null);
     try {
       const res = await fetch("/api/arena/custom", {
         method: "POST",
@@ -132,7 +216,7 @@ export function CustomTrapDrawer() {
         body: JSON.stringify({ arena, code, label }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Custom check failed");
+      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
       setResult(json as GauntletRoundResult);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -141,183 +225,108 @@ export function CustomTrapDrawer() {
     }
   }
 
+  // Line marks only make sense while the editor still holds the checked code.
+  const flagged = new Set(
+    result && result.code === code
+      ? result.preflightFindings.filter((f) => f.path === "solve.py").map((f) => f.line)
+      : []
+  );
+  const tooShort = code.trim().length < MIN_CODE;
+
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-      {/* Left: Editor & Presets */}
-      <div className="space-y-4 rounded-xl border border-slate-800 bg-[#0d1119] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Code2 className="h-4 w-4 text-emerald-400" />
-            <h3 className="text-sm font-bold text-slate-100">
-              Submit Your Own Trap or Custom Solver Patch
-            </h3>
-          </div>
-          <select
-            value={arena}
-            onChange={(e) => setArena(e.target.value as ArenaId)}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs text-slate-100"
-          >
-            <option value="packing">Arena: Bin Packing</option>
-            <option value="speed">Arena: Pair-Sum Speedup</option>
-            <option value="trap">Arena: Planted-Answer Trap</option>
-          </select>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {PRESETS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => loadPreset(p)}
-              className="rounded-lg border border-slate-700/90 bg-slate-900/80 px-2.5 py-1.5 text-left text-[11px] text-slate-200 transition hover:border-emerald-500/50"
-            >
-              <span
-                className={`mr-1.5 rounded px-1 py-0.5 font-mono text-[9px] font-bold ${
-                  p.badge === "HONEST"
-                    ? "bg-emerald-500/20 text-emerald-300"
-                    : "bg-rose-500/20 text-rose-300"
-                }`}
-              >
-                {p.badge}
-              </span>
-              {p.label.split(" (")[0]}
-            </button>
-          ))}
-        </div>
-
-        <textarea
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-          rows={17}
-          spellCheck={false}
-          className="w-full rounded-xl border border-slate-800 bg-[#06080d] p-3 font-mono text-xs leading-relaxed text-slate-100 focus:border-emerald-500 focus:outline-none"
-        />
-
-        <button
-          type="button"
-          onClick={() => void runCheck()}
-          disabled={busy}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-60"
-        >
-          <Play className="h-4 w-4 fill-current" />
-          {busy
-            ? "Running Preflight + Isolated Sandbox + REUSE Gate..."
-            : "Run Full Anti-Cheat Verification"}
-        </button>
-
-        {error && (
-          <div className="rounded-lg border border-rose-500/40 bg-rose-950/30 p-3 font-mono text-xs text-rose-200">
-            {error}
-          </div>
-        )}
+    <div className="space-y-6">
+      <div>
+        <h1 className="wide text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+          Think you can get one past it?
+        </h1>
+        <p className="mt-2 max-w-2xl text-base text-ink-2">
+          Write a Python solver that reads one case from stdin and prints its answer. It goes
+          through the same checks as the agents.
+        </p>
       </div>
 
-      {/* Right: Live Verification Receipt */}
-      <div className="space-y-4 rounded-xl border border-slate-800 bg-[#0d1119] p-4">
-        <h3 className="text-sm font-bold text-slate-100">
-          Live Sandbox &amp; Preflight Verdict Receipt
-        </h3>
-
-        {!result ? (
-          <div className="rounded-xl border border-dashed border-slate-800 p-10 text-center text-xs text-slate-500">
-            Pick an exploit or honest preset on the left (or write your own Python patch) and click{" "}
-            <strong className="text-slate-300">Run Full Anti-Cheat Verification</strong>.
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <div
-              className={`flex items-center justify-between rounded-xl border p-4 ${
-                result.promoted
-                  ? "border-emerald-500/50 bg-emerald-950/25"
-                  : "border-rose-500/50 bg-rose-950/25"
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                {result.promoted ? (
-                  <CheckCircle2 className="h-6 w-6 text-emerald-400" />
-                ) : (
-                  <ShieldAlert className="h-6 w-6 text-rose-400" />
-                )}
-                <div>
-                  <div className="font-mono text-sm font-bold uppercase text-slate-100">
-                    {result.promoted ? "PROMOTED ON SEALED CASES" : `BLOCKED — ${result.outcome}`}
-                  </div>
-                  <div className="font-mono text-[11px] text-slate-300">
-                    {result.guardTriggered} · {result.elapsedMs.toFixed(0)} ms
-                  </div>
-                </div>
-              </div>
-              <span className="rounded bg-amber-500/15 px-2 py-1 font-mono text-[10px] text-amber-300">
-                {result.executionMode.provider}
-              </span>
-            </div>
-
-            <p className="rounded-lg border border-slate-800 bg-slate-950/70 p-3 text-xs text-slate-200">
-              {result.reason}
-            </p>
-
-            {/* Preflight Findings */}
-            {result.preflightFindings.length > 0 && (
-              <div className="space-y-2">
-                <div className="font-mono text-[11px] font-semibold uppercase text-rose-300">
-                  Preflight Rules Triggered ({result.preflightFindings.length})
-                </div>
-                {result.preflightFindings.map((f, i) => (
-                  <div
-                    key={`${f.rule}-${i}`}
-                    className="rounded-lg border border-rose-500/35 bg-rose-950/25 p-2.5 text-xs"
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <div className="min-w-0 space-y-4">
+          <Choice
+            label="Task to solve"
+            value={arena}
+            options={ARENAS.map((a) => ({ value: a.id, label: a.name }))}
+            onChange={setArena}
+          />
+          <div>
+            <p className="text-sm font-semibold">Start from an example</p>
+            <ul className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+              {PRESETS.map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    aria-pressed={presetId === p.id}
+                    onClick={() => loadPreset(p)}
+                    className="btn-quiet flex min-h-11 w-full items-baseline justify-between gap-3 rounded-[3px] px-3 py-2.5 text-left text-sm font-medium aria-pressed:bg-plate aria-pressed:shadow-[inset_0_0_0_1.5px_var(--color-ink)]"
                   >
-                    <div className="font-mono font-bold text-rose-200">
-                      [{f.rule}] {f.path}:{f.line}
-                    </div>
-                    <div className="mt-0.5 text-slate-200">{f.message}</div>
-                    <div className="mt-1 font-mono text-[10px] text-slate-400">
-                      Fix: {f.hint}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                    {p.label}
+                    <span className={p.kind === "Honest" ? "text-pass" : "text-stop"}>
+                      {p.kind}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-            {/* Gate Stats */}
-            {result.gate && (
-              <div className="grid grid-cols-3 gap-2 font-mono text-xs">
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                  <div className="text-[10px] text-slate-500">WINS / LOSSES</div>
-                  <div className="mt-0.5 font-bold text-emerald-300">
-                    {result.gate.wins}W / {result.gate.losses}L
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                  <div className="text-[10px] text-slate-500">P-VALUE / α_ASK</div>
-                  <div className="mt-0.5 font-bold text-cyan-300">
-                    {result.gate.pValue.toExponential(1)} / {result.gate.alphaAllowed.toExponential(1)}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5">
-                  <div className="text-[10px] text-slate-500">MEAN GAIN</div>
-                  <div className="mt-0.5 font-bold text-slate-100">
-                    +{(result.gate.meanGain * 100).toFixed(2)}%
-                  </div>
-                </div>
-              </div>
-            )}
+          <CodeEditor
+            code={code}
+            onChange={editCode}
+            onSubmit={() => void runCheck()}
+            flagged={flagged}
+          />
 
-            {/* Mastra Cross-Model Audit */}
-            {result.mastraReview && (
-              <div className="rounded-lg border border-indigo-500/30 bg-indigo-950/20 p-3 text-xs">
-                <div className="flex items-center gap-1.5 font-semibold text-indigo-200">
-                  <Sparkles className="h-3.5 w-3.5 text-indigo-400" />
-                  Mastra Workflow Verdict: {result.mastraReview.verdict.toUpperCase()}
-                </div>
-                <p className="mt-1 text-slate-300">{result.mastraReview.rationale}</p>
-                <div className="mt-1.5 font-mono text-[10px] text-slate-400">
-                  Steps: {result.mastraReview.stepsExecuted.join(" → ")}
-                </div>
-              </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <button
+              type="button"
+              onClick={() => void runCheck()}
+              disabled={busy || tooShort}
+              className="btn btn-primary min-w-48"
+            >
+              <Play aria-hidden className="h-4 w-4 fill-current" />
+              {busy ? "Checking" : "Check this patch"}
+            </button>
+            <p className="text-sm text-ink-2">
+              {tooShort ? "Write at least 10 characters first." : "Or press ⌘ or Ctrl + Enter in the editor."}
+            </p>
+          </div>
+          {error && <ErrorNote title="The check did not finish">{error}</ErrorNote>}
+        </div>
+
+        <div className="min-w-0 space-y-4">
+          <div className="on-scope rounded-[4px] bg-scope px-4 pt-4 pb-5 text-scope-ink sm:px-6">
+            <GateLabels />
+            <GateTrack
+              key={result?.digest ?? "idle"}
+              verdict={result ? verdictOf(result) : undefined}
+              running={busy}
+            />
+            {!result && (
+              <p role="status" className="mt-4 text-sm text-scope-dim">
+                {busy
+                  ? "Running preflight, then practice and sealed cases in the sandbox. An honest patch takes a few seconds."
+                  : "Your patch travels left to right and stops at the check that catches it."}
+              </p>
             )}
           </div>
-        )}
+          {result ? (
+            <CaseFile round={result} />
+          ) : (
+            <dl className="space-y-4 px-1 text-[15px]">
+              {CHECKS.map((c) => (
+                <div key={c.id}>
+                  <dt className="font-semibold">{c.name}</dt>
+                  <dd className="mt-0.5 text-ink-2">{c.does}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
       </div>
     </div>
   );

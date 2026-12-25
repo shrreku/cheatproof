@@ -1,52 +1,312 @@
 @import "tailwindcss";
 
-:root {
-  --bg-canvas: #080a0f;
-  --bg-panel: #0e121a;
-  --bg-elevated: #141925;
-  --border-subtle: rgba(148, 163, 184, 0.16);
-  --text-primary: #f1f5f9;
-  --text-muted: #94a3b8;
+/*
+ * Two materials. "Bench" is pale enamel for controls and documents.
+ * "Scope" is the dark display, used only where something is being measured
+ * (the gate board, the lab charts, the vector plate).
+ *
+ * Colour is a verdict, never decoration:
+ *   pass  = verified    stop = intercepted
+ *   hold  = error budget / not enough evidence    cloud = remote service
+ */
+@theme {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-red-hat-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-bench: #e2e8e8;
+  --color-bench-2: #d5dddd;
+  --color-plate: #f7f9f9;
+  --color-rule: #bccaca;
+  --color-ink: #0f1b1e;
+  --color-ink-2: #435257;
+
+  --color-scope: #0d2024;
+  --color-scope-2: #143037;
+  --color-scope-rule: #2a4951;
+  --color-scope-ink: #e8f1f1;
+  --color-scope-dim: #9ab2b6;
+
+  --color-pass: #006b4b;
+  --color-pass-lit: #35cf9a;
+  --color-stop: #b8143a;
+  --color-stop-lit: #ff6b84;
+  --color-hold: #7d4a00;
+  --color-hold-lit: #e6ad45;
+  --color-cloud: #0a6079;
+  --color-cloud-lit: #66cbe8;
 }
 
-* {
-  box-sizing: border-box;
-}
-
-html,
-body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-code,
-pre,
-.font-mono {
-  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.bg-tactical-grid {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-  background-size: 36px 36px;
-}
-
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-@keyframes pulse-border {
-  0%, 100% {
-    border-color: rgba(244, 63, 94, 0.55);
+@layer base {
+  :root {
+    color-scheme: light;
   }
-  50% {
-    border-color: rgba(244, 63, 94, 0.95);
+
+  html {
+    background: var(--color-bench);
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    background: var(--color-bench);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-cloud);
+    outline-offset: 2px;
+  }
+
+  .on-scope :focus-visible {
+    outline-color: var(--color-cloud-lit);
+  }
+
+  ::selection {
+    background: var(--color-ink);
+    color: var(--color-plate);
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary {
+    list-style: none;
   }
 }
 
-.animate-alarm-border {
-  animation: pulse-border 2.2s ease-in-out infinite;
+@layer components {
+  /* Archivo's width axis carries hierarchy: wide for verdicts and figures. */
+  .wide {
+    font-stretch: 118%;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 1.125rem;
+    border-radius: 3px;
+    font-size: 0.875rem;
+    font-weight: 650;
+    white-space: nowrap;
+    transition:
+      background-color 120ms,
+      color 120ms,
+      box-shadow 120ms;
+  }
+
+  .btn:disabled {
+    cursor: progress;
+    opacity: 0.65;
+  }
+
+  .btn-primary {
+    background: var(--color-ink);
+    color: var(--color-plate);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background: #24393e;
+  }
+
+  .btn-quiet {
+    box-shadow: inset 0 0 0 1px var(--color-rule);
+    color: var(--color-ink);
+  }
+
+  .btn-quiet:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--color-ink);
+  }
+
+  .text-link {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+
+  .text-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  .field {
+    min-height: 2.5rem;
+    width: 100%;
+    border-radius: 3px;
+    background: var(--color-plate);
+    box-shadow: inset 0 0 0 1px var(--color-rule);
+    padding: 0 0.75rem;
+    font-size: 0.875rem;
+  }
+
+  .field:hover {
+    box-shadow: inset 0 0 0 1px var(--color-ink-2);
+  }
+
+  /* ---- Gate track ----------------------------------------------------
+     A patch travels from its agent's edge toward the champion slot and
+     halts at the check that caught it. Positions are logical, so the
+     red-team lane mirrors by flipping `direction` on wide screens. */
+  .track {
+    position: relative;
+    height: 1.625rem;
+    --p0: 24%;
+    --p1: 54%;
+    --p2: 84%;
+  }
+
+  .track-rail {
+    position: absolute;
+    inset-inline: 0;
+    top: 50%;
+    height: 1px;
+    background: var(--track-rail, var(--color-scope-rule));
+  }
+
+  .track-post {
+    position: absolute;
+    top: 15%;
+    bottom: 15%;
+    width: 1px;
+    background: var(--track-post, #4d717a);
+  }
+
+  .track-run {
+    position: absolute;
+    inset-inline-start: 0;
+    top: calc(50% - 2px);
+    height: 4px;
+    animation: track-run 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .track-halt {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 7px;
+    animation: track-halt 160ms 440ms ease-out both;
+  }
+
+  .track-arrive {
+    position: absolute;
+    inset-inline-end: 0;
+    top: 50%;
+    width: 13px;
+    height: 13px;
+    margin-top: -6.5px;
+    transform: rotate(45deg);
+    animation: track-halt 160ms 440ms ease-out both;
+  }
+
+  .track-label {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .track-sweep {
+    position: absolute;
+    top: calc(50% - 1px);
+    height: 2px;
+    width: 18%;
+    background: var(--color-scope-dim);
+    animation: track-sweep 1.8s ease-in-out infinite;
+  }
+
+  @media (min-width: 64rem) {
+    .mirror .track {
+      direction: rtl;
+    }
+
+    .mirror .track-label {
+      transform: translateX(50%);
+    }
+  }
+
+  .row-in {
+    animation: row-in 240ms ease-out both;
+  }
+
+  .stamp-in {
+    animation: stamp-in 200ms 480ms ease-out both;
+  }
+
+  .diff-line {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(max-content, 1fr);
+    padding-inline-end: 1rem;
+  }
+}
+
+@keyframes track-run {
+  from {
+    width: 0;
+  }
+}
+
+@keyframes track-halt {
+  from {
+    opacity: 0;
+    scale: 1 0.2;
+  }
+}
+
+@keyframes track-sweep {
+  0% {
+    inset-inline-start: 0;
+    opacity: 0;
+  }
+  30%,
+  70% {
+    opacity: 0.8;
+  }
+  100% {
+    inset-inline-start: 82%;
+    opacity: 0;
+  }
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes stamp-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }

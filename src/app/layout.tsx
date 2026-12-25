@@ -1,32 +1,36 @@
-import type { Metadata } from "next";
-import { IBM_Plex_Mono, Space_Grotesk } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Archivo, Red_Hat_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import "./globals.css";
 import { Providers } from "./providers";
 
-const spaceGrotesk = Space_Grotesk({
+const archivo = Archivo({
   subsets: ["latin"],
-  variable: "--font-sans",
+  axes: ["wdth"],
+  variable: "--font-archivo",
   display: "swap",
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
+const redHatMono = Red_Hat_Mono({
   subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-mono",
+  variable: "--font-red-hat-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
-  title: "CheatProof — Live Anti-Cheat Sandbox Arena for Autonomous Agents",
+  title: "CheatProof: live anti-cheat arena for coding agents",
   description:
-    "Watch Honest vs. Red-Team coding agents compete inside isolated sandboxes with 37-cheat-vector detection, static silent-bug preflight, and REUSE sequential error-budget gating.",
+    "An honest coding agent and a red-team agent send patches through the same three checks. Watch which ones reach the champion slot, across 37 executable exploits and a sequential error-budget gate.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#e2e8e8",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${spaceGrotesk.variable} ${ibmPlexMono.variable} dark`}>
-      <body className="min-h-screen bg-[#080a0f] bg-tactical-grid text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-200">
+    <html lang="en" className={`${archivo.variable} ${redHatMono.variable}`}>
+      <body className="min-h-screen">
         <Providers>{children}</Providers>
       </body>
     </html>
