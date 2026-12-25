@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-25T10:48:36Z
-- **Last updated:** 2026-12-25T17:17:15Z
+- **Last updated:** 2026-12-25T17:52:58Z
 
 ## Partner evidence
 
@@ -37,3 +37,6 @@ Built the zero-login Next.js 16 + React 19 + Tailwind CSS v4 mission-control fro
 
 ### 2026-12-25 - 49966ea
 Upgraded Daytona and Supermemory integrations to execute real candidate verification inside ephemeral Daytona Cloud Linux sandboxes and recall cloud regression controls in `/api/health`, `/api/arena/run`, and `/api/arena/replay`. Verified live cloud end-to-end HTTP smoke checks against `next start`: both Daytona Cloud (`mode: "cloud"` with live sandbox IDs and teardown) and Supermemory Cloud (`add` + `search` in namespace `cheatproof-regression-bank`) passed with 0 errors while keeping unconfigured partners honestly labeled local (`src/lib/partners/daytona.ts`, `src/app/api/arena/run/route.ts`, `src/app/api/arena/replay/route.ts`, `src/app/api/health/route.ts`).
+
+### 2026-12-25 - 3afc7a9
+Redesigned the whole frontend with Claude Opus 5.6. Honest and red-team patches now travel along mirrored tracks toward one champion slot and stop at the check that caught them (preflight, sandbox, sealed gate), with side-by-side case files, an error-budget meter, a per-run partner receipt, a 37-well replay plate, a Monte Carlo lab with 95% intervals, and a verifier that marks flagged lines. Honest patches without a significant gain are no longer labelled as blocked cheats, and skipped practice runs read "Not run". API routes, partner adapters, Convex and the engine are unchanged. Verified `tsc --noEmit` (0 errors), Vitest (18/18), production `next build`, and headless browser runs of all four views on desktop and mobile with no console or hydration warnings, including one live Daytona Cloud and Supermemory Cloud gauntlet (`src/components/GateBoard.tsx`, `src/components/GateTrack.tsx`, `src/components/CaseFile.tsx`, `src/components/ReuseGateLab.tsx`, `src/components/TaxonomyExplorer.tsx`, `src/components/CustomTrapDrawer.tsx`, `src/lib/verdict.ts`).
