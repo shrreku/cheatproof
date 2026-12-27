@@ -1,6 +1,7 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { ArrowLeft, Play } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type {
   ArenaId,
@@ -252,10 +253,15 @@ export function ArenaApp() {
         onHydrateLessons={handleHydrateLessons}
       />
       <header className="sticky top-0 z-20 border-b border-rule bg-bench/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-8 px-4 sm:px-6 lg:px-8">
-          <a href="#gauntlet" className="wide py-3 text-xl font-extrabold tracking-[-0.02em]">
-            CheatProof
-          </a>
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-6 px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2.5 py-3">
+            <Link href="/" className="wide text-xl font-extrabold tracking-[-0.02em] hover:opacity-80">
+              CheatProof
+            </Link>
+            <span className="rounded-[2px] bg-plate px-2 py-0.5 text-[11px] font-bold tracking-wide text-ink-2 uppercase ring-1 ring-rule">
+              Workbench
+            </span>
+          </div>
           <nav
             aria-label="Views"
             className="order-last -mx-4 flex w-[calc(100%+2rem)] overflow-x-auto px-4 md:order-none md:mx-0 md:w-auto md:px-0"
@@ -272,6 +278,13 @@ export function ArenaApp() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
+            <Link
+              href="/"
+              className="hidden items-center gap-1 text-ink-2 hover:text-ink lg:inline-flex"
+            >
+              <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
+              Overview
+            </Link>
             {workosAuthUrl ? (
               <a href={workosAuthUrl} className="text-link font-medium">
                 Org sign-in
@@ -281,7 +294,7 @@ export function ArenaApp() {
                 className="text-ink-2 md:max-xl:hidden"
                 title="Public live arena requires zero login. Set WORKOS_API_KEY and WORKOS_CLIENT_ID to add org sign-in."
               >
-                Open demo · no login needed
+                No login needed
               </span>
             )}
             {view !== "gauntlet" && (

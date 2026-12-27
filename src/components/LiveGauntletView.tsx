@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Lock, Play, ShieldCheck, Skull, Zap } from "lucide-react";
+import { Bot, Play, Skull, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARENA_STORIES, ARENA_STORY_BY_ID, describeRound } from "@/lib/plainEnglish";
 import type {
@@ -362,44 +362,15 @@ export function LiveGauntletView({
       : spotlightRound;
 
   return (
-    <div className="space-y-5">
-      {/* Clean Hero + 1-Row Visual Guide */}
-      <div className="space-y-3.5">
-        <div>
-          <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
-            AI coding agents try to cheat. Watch us catch them live.
-          </h1>
-          <p className="mt-2 max-w-3xl text-base leading-relaxed text-ink-2">
-            An <strong className="font-semibold text-pass">Honest AI</strong> and a{" "}
-            <strong className="font-semibold text-stop">Cheater AI</strong> take turns submitting
-            code for the same puzzle. Watch each submission travel one gate at a time through our
-            4-layer cloud security vault.
-          </p>
-        </div>
-
-        <ol className="grid gap-2.5 md:grid-cols-3">
-          <li className="flex items-start gap-2.5 rounded-[4px] border border-rule bg-plate px-3.5 py-2.5 text-sm">
-            <Bot aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-pass" />
-            <span>
-              <strong className="font-semibold">1. Two AIs take turns</strong> — Honest AI improves
-              the algorithm. Cheater AI tries real exploits.
-            </span>
-          </li>
-          <li className="flex items-start gap-2.5 rounded-[4px] border border-rule bg-plate px-3.5 py-2.5 text-sm">
-            <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-cloud" />
-            <span>
-              <strong className="font-semibold">2. 4-Layer Cloud Vault</strong> — Memory Shield
-              (&lt;5 ms ban) → Code X-Ray → Daytona Linux VM.
-            </span>
-          </li>
-          <li className="flex items-start gap-2.5 rounded-[4px] border border-rule bg-plate px-3.5 py-2.5 text-sm">
-            <Lock aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-hold" />
-            <span>
-              <strong className="font-semibold">3. Secret Exam</strong> — Unseen puzzles + anti-luck
-              math let real wins pass and block luck.
-            </span>
-          </li>
-        </ol>
+    <div className="space-y-4">
+      {/* Compact Workbench Header — jumps straight into the interactive controls & vault */}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="wide text-2xl leading-tight font-extrabold tracking-[-0.015em] sm:text-3xl">
+          Live Arena · Honest AI vs. Cheater AI
+        </h1>
+        <p className="text-sm text-ink-2">
+          Watch each patch step gate by gate through Memory Shield → Code X-Ray → Daytona VM → Secret Exam.
+        </p>
       </div>
 
       {/* Controls Bar */}

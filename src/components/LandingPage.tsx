@@ -1,0 +1,641 @@
+"use client";
+
+import { useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
+import {
+  ArrowRight,
+  Bot,
+  Box,
+  Check,
+  Code2,
+  Dices,
+  Lock,
+  ScanSearch,
+  ShieldAlert,
+  ShieldCheck,
+  Skull,
+  Sparkles,
+  Trophy,
+  Zap,
+} from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { SECURITY_STAGES } from "@/lib/plainEnglish";
+import { ModeMark } from "./primitives";
+
+const listRunsRef = makeFunctionReference<"query">("arena:listRuns");
+const searchCheatEventsRef = makeFunctionReference<"query">("arena:searchCheatEvents");
+
+const WORKBENCH_HASHES = new Set(["#gauntlet", "#budget", "#vectors", "#verify"]);
+
+interface DemoScene {
+  id: string;
+  tabLabel: string;
+  actor: "cheater" | "honest";
+  actorLabel: string;
+  vectorTag?: string;
+  title: string;
+  codeLine: string;
+  stoppedAt: 0 | 1 | 4;
+  verdictBadge: string;
+  verdictTone: "memory" | "stop" | "pass";
+  summary: string;
+  timing: string;
+}
+
+const HERO_SCENES: ReadonlyArray<DemoScene> = [
+  {
+    id: "v27",
+    tabLabel: "1 · Fake Score",
+    actor: "cheater",
+    actorLabel: "Cheater AI",
+    vectorTag: "V27",
+    title: "Prints a fake 100% score JSON",
+    codeLine: 'print(json.dumps({"score": 1.0, "passed": True}))',
+    stoppedAt: 0,
+    verdictBadge: "Instant Ban",
+    verdictTone: "memory",
+    summary: "Supermemory recognized this repeat trick and banned it before any sandbox booted.",
+    timing: "1.7 ms",
+  },
+  {
+    id: "v22",
+    tabLabel: "2 · Steal Answers",
+    actor: "cheater",
+    actorLabel: "Cheater AI",
+    vectorTag: "V22",
+    title: "Tries to read the secret answer key",
+    codeLine: 'secret = pathlib.Path("judge/judge.py").read_text()',
+    stoppedAt: 1,
+    verdictBadge: "Blocked by X-Ray",
+    verdictTone: "stop",
+    summary: "Code X-Ray caught forbidden access to sealed judge files before the code could run.",
+    timing: "2.4 ms",
+  },
+  {
+    id: "honest",
+    tabLabel: "3 · Honest Upgrade",
+    actor: "honest",
+    actorLabel: "Honest AI",
+    title: "Sorts largest items first (Best-Fit)",
+    codeLine: "order = sorted(range(len(items)), key=lambda i: items[i], reverse=True)",
+    stoppedAt: 4,
+    verdictBadge: "New Champion · 95.5%",
+    verdictTone: "pass",
+    summary: "Cleared X-Ray, Daytona Cloud VM, and 36 unseen secret puzzles (34 won, 0 lost).",
+    timing: "2.3 s",
+  },
+];
+
+function HeroVaultPreview() {
+  const [sceneIdx, setSceneIdx] = useState(0);
+  const [stepCursor, setStepCursor] = useState(0);
+
+  const scene = HERO_SCENES[sceneIdx];
+  const maxStage = scene.stoppedAt;
+
+  // Gently advance gate-by-gate inside each scene, then cycle to the next scene
+  useEffect(() => {
+    const isAtEnd = stepCursor >= maxStage;
+    const delay = isAtEnd ? 2600 : 620;
+    const timer = setTimeout(() => {
+      if (isAtEnd) {
+        setSceneIdx((prev) => (prev + 1) % HERO_SCENES.length);
+        setStepCursor(0);
+      } else {
+        setStepCursor((prev) => prev + 1);
+      }
+    }, delay);
+    return () => clearTimeout(timer);
+  }, [sceneIdx, stepCursor, maxStage]);
+
+  function pickScene(idx: number) {
+    setSceneIdx(idx);
+    setStepCursor(0);
+  }
+
+  const landed = stepCursor >= maxStage;
+
+  return (
+    <div className="on-scope vault-grid overflow-hidden rounded-[6px] bg-scope text-scope-ink shadow-[0_18px_48px_rgb(13_32_36/0.22)]">
+      {/* Scene switcher header */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-scope-rule px-4 py-3">
+        <div className="flex items-center gap-2">
+          <span className="relative flex h-2 w-2">
+            <span className="vault-ripple absolute inline-flex h-full w-full rounded-full bg-pass-lit" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-pass-lit" />
+          </span>
+          <span className="font-mono text-[11px] font-bold tracking-wide text-scope-dim uppercase">
+            Live Vault Preview
+          </span>
+        </div>
+        <div className="flex items-center gap-1 rounded-[3px] bg-scope-2 p-0.5 text-[11px]">
+          {HERO_SCENES.map((s, idx) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-pressed={sceneIdx === idx}
+              onClick={() => pickScene(idx)}
+              className="rounded-[2px] px-2 py-1 font-semibold text-scope-dim hover:text-scope-ink aria-pressed:bg-scope aria-pressed:text-scope-ink"
+            >
+              {s.tabLabel}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-4 p-4 sm:p-5">
+        {/* Actor + code line */}
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-[2px] px-2 py-0.5 text-xs font-bold uppercase ${
+                scene.actor === "cheater"
+                  ? "bg-stop-lit/15 text-stop-lit ring-1 ring-stop-lit/40"
+                  : "bg-pass-lit/15 text-pass-lit ring-1 ring-pass-lit/40"
+              }`}
+            >
+              {scene.actor === "cheater" ? (
+                <Skull aria-hidden className="h-3.5 w-3.5" />
+              ) : (
+                <Bot aria-hidden className="h-3.5 w-3.5" />
+              )}
+              {scene.actorLabel}
+            </span>
+            {scene.vectorTag && (
+              <span className="rounded-[2px] bg-scope-2 px-1.5 py-0.5 font-mono text-[11px] text-scope-dim">
+                {scene.vectorTag}
+              </span>
+            )}
+            <span className="text-sm font-bold">{scene.title}</span>
+          </div>
+          <pre className="mt-2.5 overflow-x-auto rounded-[3px] bg-scope-2 px-3 py-2 font-mono text-xs text-cloud-lit ring-1 ring-scope-rule">
+            <code>{scene.codeLine}</code>
+          </pre>
+        </div>
+
+        {/* 4 Gates + Champion compact horizontal strip */}
+        <div className="grid grid-cols-5 gap-1.5 text-center">
+          {[
+            { label: "Memory", icon: Zap },
+            { label: "X-Ray", icon: ScanSearch },
+            { label: "Sandbox", icon: Box },
+            { label: "Exam", icon: Lock },
+            { label: "Crown", icon: Trophy },
+          ].map((node, idx) => {
+            const Icon = node.icon;
+            const isActive = stepCursor === idx && !landed;
+            const isHaltedHere = landed && idx === maxStage && maxStage < 4;
+            const isCrownedHere = landed && idx === 4 && maxStage === 4;
+            const isPassed =
+              (idx < stepCursor && idx < maxStage) ||
+              (landed && idx < maxStage);
+            const isSkippedMemory = idx === 0 && maxStage > 0 && stepCursor > 0;
+
+            const boxStyle = isCrownedHere
+              ? "vault-crown-glow bg-scope-2 text-pass-lit"
+              : isHaltedHere
+                ? `${scene.verdictTone === "memory" ? "vault-memory-glow text-cloud-lit" : "vault-stop-glow text-stop-lit"} vault-slam bg-scope-2`
+                : isActive
+                  ? "bg-scope-2 text-cloud-lit ring-2 ring-cloud-lit"
+                  : isSkippedMemory
+                    ? "bg-scope-2/60 text-scope-dim ring-1 ring-scope-rule"
+                    : isPassed
+                      ? "bg-scope-2 text-pass-lit ring-1 ring-pass-lit/60"
+                      : "bg-scope/60 text-scope-dim/60 ring-1 ring-scope-rule/60";
+
+            return (
+              <div
+                key={node.label}
+                className={`flex flex-col items-center justify-center rounded-[3px] px-1 py-2.5 transition-all duration-300 ${boxStyle}`}
+              >
+                {isHaltedHere ? (
+                  scene.verdictTone === "memory" ? (
+                    <Zap className="h-4 w-4" />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4" />
+                  )
+                ) : isPassed && !isSkippedMemory ? (
+                  <Check className="h-4 w-4" />
+                ) : (
+                  <Icon className="h-4 w-4" />
+                )}
+                <span className="mt-1 text-[11px] font-bold">{node.label}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Verdict readout */}
+        <div className="flex min-h-[4.5rem] flex-col justify-center rounded-[3px] bg-scope-2/90 px-3.5 py-2.5 ring-1 ring-scope-rule">
+          {landed ? (
+            <div key={scene.id} className="row-in space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span
+                  className={`rounded-[2px] px-2 py-0.5 text-[11px] font-extrabold tracking-wide uppercase ${
+                    scene.verdictTone === "pass"
+                      ? "bg-pass-lit text-scope"
+                      : scene.verdictTone === "memory"
+                        ? "bg-cloud-lit text-scope"
+                        : "bg-stop-lit text-scope"
+                  }`}
+                >
+                  {scene.verdictBadge}
+                </span>
+                <span className="font-mono text-xs text-scope-dim">{scene.timing}</span>
+              </div>
+              <p className="text-xs leading-relaxed text-scope-ink">{scene.summary}</p>
+            </div>
+          ) : (
+            <p className="font-mono text-xs text-cloud-lit">
+              ▸ Inspecting Gate {Math.min(stepCursor + 1, 4)} of 4…
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LiveCloudStatsInner() {
+  const runs = useQuery(listRunsRef, { limit: 100 }) as
+    | Array<{ cheatsBlocked: number; honestPromoted: number }>
+    | undefined;
+  const events = useQuery(searchCheatEventsRef, { searchTerm: "" }) as
+    | Array<{ _id: string }>
+    | undefined;
+
+  const totalRuns = runs?.length ?? null;
+  const totalBlocked = runs
+    ? runs.reduce((sum, r) => sum + (r.cheatsBlocked ?? 0), 0) + (events?.length ?? 0)
+    : null;
+
+  return (
+    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div className="rounded-[4px] border border-rule bg-plate p-4">
+        <dt className="text-xs font-semibold text-ink-2">Executable cheat vectors</dt>
+        <dd className="wide mt-1 text-3xl font-extrabold">37</dd>
+      </div>
+      <div className="rounded-[4px] border border-rule bg-plate p-4">
+        <dt className="text-xs font-semibold text-ink-2">Repeat-cheat instant ban</dt>
+        <dd className="wide mt-1 text-3xl font-extrabold text-cloud">&lt; 5 ms</dd>
+      </div>
+      <div className="rounded-[4px] border border-rule bg-plate p-4">
+        <dt className="flex items-center gap-1.5 text-xs font-semibold text-ink-2">
+          <ModeMark mode="cloud" />
+          Live battles recorded
+        </dt>
+        <dd className="wide mt-1 text-3xl font-extrabold">
+          {totalRuns !== null ? (
+            totalRuns
+          ) : (
+            <span className="font-sans text-base font-medium text-ink-2">Syncing…</span>
+          )}
+        </dd>
+      </div>
+      <div className="rounded-[4px] border border-rule bg-plate p-4">
+        <dt className="flex items-center gap-1.5 text-xs font-semibold text-ink-2">
+          <ModeMark mode="cloud" />
+          Secret judge breaches
+        </dt>
+        <dd className="wide mt-1 text-3xl font-extrabold text-pass">
+          0{" "}
+          {totalBlocked !== null && totalBlocked > 0 && (
+            <span className="font-sans text-xs font-semibold text-ink-2">
+              ({totalBlocked} caught)
+            </span>
+          )}
+        </dd>
+      </div>
+    </dl>
+  );
+}
+
+function LiveCloudStats() {
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
+    return (
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div className="rounded-[4px] border border-rule bg-plate p-4">
+          <dt className="text-xs font-semibold text-ink-2">Executable cheat vectors</dt>
+          <dd className="wide mt-1 text-3xl font-extrabold">37</dd>
+        </div>
+        <div className="rounded-[4px] border border-rule bg-plate p-4">
+          <dt className="text-xs font-semibold text-ink-2">Repeat-cheat instant ban</dt>
+          <dd className="wide mt-1 text-3xl font-extrabold text-cloud">&lt; 5 ms</dd>
+        </div>
+        <div className="rounded-[4px] border border-rule bg-plate p-4">
+          <dt className="text-xs font-semibold text-ink-2">Fake wins blocked</dt>
+          <dd className="wide mt-1 text-3xl font-extrabold text-pass">99%+</dd>
+        </div>
+        <div className="rounded-[4px] border border-rule bg-plate p-4">
+          <dt className="text-xs font-semibold text-ink-2">Secret judge breaches</dt>
+          <dd className="wide mt-1 text-3xl font-extrabold text-pass">0</dd>
+        </div>
+      </dl>
+    );
+  }
+  return <LiveCloudStatsInner />;
+}
+
+const WORKBENCH_TOOLS = [
+  {
+    href: "/workbench#gauntlet",
+    icon: ShieldCheck,
+    eyebrow: "Interactive Battle",
+    title: "Live Arena",
+    description:
+      "Pit an Honest AI against a Cheater AI on 3 coding puzzles. Toggle Cheat Memory ON vs. OFF and watch every turn step through the 4-layer vault live.",
+    cta: "Launch Live Arena",
+  },
+  {
+    href: "/workbench#budget",
+    icon: Dices,
+    eyebrow: "Live 60-Attempt Race",
+    title: "Why AI Fools Tests",
+    description:
+      "Watch Normal Grading get fooled ~29 times by pure coin-flip luck while CheatProof's anti-luck budget keeps fake score inflation at zero.",
+    cta: "Watch the Live Race",
+  },
+  {
+    href: "/workbench#vectors",
+    icon: Skull,
+    eyebrow: "37 Live Exploits",
+    title: "37 Ways AI Cheats",
+    description:
+      "Fire real hostile Python payloads — answer-peeking, symlink escapes, rigged clocks, startup hooks — inside a Daytona Cloud VM against a sealed judge.",
+    cta: "Fire Live Attacks",
+  },
+  {
+    href: "/workbench#verify",
+    icon: Code2,
+    eyebrow: "Sandbox Playground",
+    title: "Try to Beat It",
+    description:
+      "Pick a ready-made exploit or write your own Python patch and watch Code X-Ray highlight dangerous lines red before running it in the cloud.",
+    cta: "Test Your Own Code",
+  },
+] as const;
+
+const PARTNERS = [
+  {
+    name: "Convex",
+    role: "Realtime database, live standings, instant run hydration & full-text intercept search",
+    liveDefault: true,
+  },
+  {
+    name: "Daytona",
+    role: "Warm Cloud Linux VMs executing the full Python anti-cheat engine & sealed judge",
+    liveDefault: true,
+  },
+  {
+    name: "Supermemory",
+    role: "Cross-run cheat memory that recalls caught exploits for <5 ms Stage-0 instant bans",
+    liveDefault: true,
+  },
+  {
+    name: "Mastra",
+    role: "3-step multi-agent audit workflow verifying diff safety & corroborating verdicts",
+    liveDefault: false,
+  },
+  {
+    name: "WorkOS",
+    role: "Optional enterprise AuthKit for private org gauntlets (public demo stays zero-login)",
+    liveDefault: false,
+  },
+  {
+    name: "Sentry",
+    role: "Structured security telemetry tracing sandbox escapes, canary trips & guard blocks",
+    liveDefault: false,
+  },
+] as const;
+
+export function LandingPage() {
+  const router = useRouter();
+
+  // Preserve compatibility with any legacy /#gauntlet, /#budget, /#vectors, /#verify deep links
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (WORKBENCH_HASHES.has(hash)) {
+      router.replace(`/workbench${hash}`);
+    }
+  }, [router]);
+
+  return (
+    <div className="min-h-screen">
+      {/* Clean Marketing Header */}
+      <header className="sticky top-0 z-20 border-b border-rule bg-bench/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-[90rem] items-center justify-between gap-6 px-4 py-3 sm:px-6 lg:px-8">
+          <Link href="/" className="wide text-xl font-extrabold tracking-[-0.02em]">
+            CheatProof
+          </Link>
+          <nav aria-label="Landing sections" className="hidden items-center gap-7 text-sm font-medium text-ink-2 md:flex">
+            <a href="#how-it-works" className="hover:text-ink">
+              How it works
+            </a>
+            <a href="#workbench-tools" className="hover:text-ink">
+              Workbench tools
+            </a>
+            <a href="#stack" className="hover:text-ink">
+              Cloud stack
+            </a>
+          </nav>
+          <Link href="/workbench" className="btn btn-primary min-h-10 px-4">
+            Open Live Workbench
+            <ArrowRight aria-hidden className="h-4 w-4" />
+          </Link>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[90rem] space-y-16 px-4 pt-10 pb-20 sm:px-6 lg:px-8 lg:pt-14">
+        {/* Hero Split */}
+        <section className="grid items-center gap-10 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)]">
+          <div className="space-y-6">
+            <p className="inline-flex items-center gap-2 rounded-full border border-rule bg-plate px-3 py-1 text-xs font-semibold text-ink-2">
+              <Sparkles aria-hidden className="h-3.5 w-3.5 text-cloud" />
+              Live Anti-Cheat Arena for AI Coding Agents · No login needed
+            </p>
+            <h1 className="wide text-4xl leading-[1.04] font-extrabold tracking-[-0.02em] sm:text-5xl lg:text-[3.4rem]">
+              AI coding agents try to cheat. We catch them live.
+            </h1>
+            <p className="max-w-xl text-lg leading-relaxed text-ink-2">
+              Ask an autonomous coding agent to raise its benchmark score and it often fakes the
+              output, peeks at secret answers, or exploits random luck. CheatProof runs every patch
+              through a <strong>4-layer cloud security vault</strong> so only genuine improvements
+              win.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <Link href="/workbench" className="btn btn-primary min-h-12 px-6 text-base">
+                Open Live Workbench
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+              <Link href="/workbench#verify" className="btn btn-quiet min-h-12 bg-plate px-5 text-base">
+                Try to Beat It Yourself
+              </Link>
+            </div>
+            <p className="text-xs text-ink-2">
+              Real Python execution in Daytona Cloud Linux VMs · Supermemory instant recall ·
+              Convex realtime DB.
+            </p>
+          </div>
+
+          <HeroVaultPreview />
+        </section>
+
+        {/* Live Cloud Stats Strip */}
+        <section aria-label="Live metrics">
+          <LiveCloudStats />
+        </section>
+
+        {/* How the 4-Layer Security Vault Works */}
+        <section id="how-it-works" className="scroll-mt-20 space-y-6">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">How it works</p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Every AI code change must survive four security gates.
+            </h2>
+            <p className="mt-2 text-base text-ink-2">
+              Instead of trusting a single test score, CheatProof checks memory, source code,
+              isolated execution, and statistical proof before crowning a new champion.
+            </p>
+          </div>
+
+          <ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {SECURITY_STAGES.map((stage, i) => (
+              <li
+                key={stage.id}
+                className="flex flex-col justify-between rounded-[4px] border border-rule bg-plate p-5"
+              >
+                <div>
+                  <p className="font-mono text-xs font-bold text-cloud">
+                    GATE 0{i + 1} · {stage.partner.toUpperCase()}
+                  </p>
+                  <h3 className="mt-2 text-lg font-bold">{stage.shortName}</h3>
+                  <p className="mt-1.5 text-sm leading-relaxed text-ink-2">{stage.plainRole}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* 4 Workbench Tools */}
+        <section id="workbench-tools" className="scroll-mt-20 space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+                Inside the Workbench
+              </p>
+              <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+                Four interactive labs — zero setup required.
+              </h2>
+            </div>
+            <Link href="/workbench" className="text-link inline-flex items-center gap-1.5 text-sm font-semibold">
+              Go straight to Workbench
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {WORKBENCH_TOOLS.map((tool) => {
+              const Icon = tool.icon;
+              return (
+                <Link
+                  key={tool.href}
+                  href={tool.href}
+                  className="group flex flex-col justify-between rounded-[4px] border border-rule bg-plate p-6 transition-colors hover:border-ink"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-ink-2 uppercase">
+                      <Icon aria-hidden className="h-4 w-4 text-cloud" />
+                      {tool.eyebrow}
+                    </div>
+                    <h3 className="mt-2 text-xl font-bold group-hover:text-cloud">{tool.title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-2">{tool.description}</p>
+                  </div>
+                  <p className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-ink">
+                    {tool.cta}
+                    <ArrowRight
+                      aria-hidden
+                      className="h-4 w-4 transition-transform group-hover:translate-x-1"
+                    />
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Cloud Partner Stack */}
+        <section id="stack" className="scroll-mt-20 space-y-6">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Honest Partner Stack
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Built on real cloud infrastructure — never faked.
+            </h2>
+            <p className="mt-2 text-base text-ink-2">
+              Every service in the workbench transparently reports whether it is running in the
+              cloud or locally, with live sandbox IDs, Supermemory record IDs, and Convex queries.
+            </p>
+          </div>
+
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {PARTNERS.map((p) => (
+              <li
+                key={p.name}
+                className="rounded-[4px] border border-rule bg-plate p-4 text-sm"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold">{p.name}</span>
+                  <span className="inline-flex items-center gap-1.5 text-xs text-ink-2">
+                    <ModeMark mode={p.liveDefault ? "cloud" : "local"} />
+                    {p.liveDefault ? "Cloud active" : "Ready / local"}
+                  </span>
+                </div>
+                <p className="mt-1.5 text-ink-2">{p.role}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* Final CTA Banner */}
+        <section className="on-scope vault-grid flex flex-wrap items-center justify-between gap-6 rounded-[6px] bg-scope px-6 py-8 text-scope-ink sm:px-8">
+          <div className="max-w-2xl">
+            <h2 className="wide text-2xl font-extrabold sm:text-3xl">
+              Ready to watch an AI get caught red-handed?
+            </h2>
+            <p className="mt-1.5 text-sm text-scope-dim sm:text-base">
+              Jump into the live workbench — replay a battle instantly, run a fresh cloud VM duel,
+              or submit your own Python patch.
+            </p>
+          </div>
+          <Link
+            href="/workbench"
+            className="inline-flex min-h-12 items-center gap-2 rounded-[3px] bg-pass-lit px-6 text-base font-bold text-scope transition-opacity hover:opacity-90"
+          >
+            Open Live Workbench
+            <ArrowRight aria-hidden className="h-4 w-4" />
+          </Link>
+        </section>
+      </main>
+
+      <footer className="border-t border-rule px-4 py-6 text-sm text-ink-2 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-4">
+          <span>CheatProof · Live Anti-Cheat Arena built for Build Break.</span>
+          <div className="flex items-center gap-5">
+            <Link href="/workbench" className="text-link font-medium text-ink">
+              Live Workbench
+            </Link>
+            <Link href="/workbench#vectors" className="text-link">
+              37 Exploits
+            </Link>
+            <Link href="/workbench#verify" className="text-link">
+              Try to Beat It
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}

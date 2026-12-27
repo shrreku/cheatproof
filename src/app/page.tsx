@@ -1,5 +1,5 @@
-import { ArenaApp } from "@/components/ArenaApp";
+import { LandingPage } from "@/components/LandingPage";
 
 export default function HomePage() {
-  return <ArenaApp />;
+  return <LandingPage />;
 }
