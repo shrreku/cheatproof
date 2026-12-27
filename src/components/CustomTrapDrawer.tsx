@@ -2,12 +2,11 @@
 
 import { Play } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type UIEvent } from "react";
+import { ARENA_STORIES } from "@/lib/plainEnglish";
 import type { ArenaId, GauntletRoundResult } from "@/lib/types";
-import { CHECKS, verdictOf } from "@/lib/verdict";
 import { CaseFile } from "./CaseFile";
-import { GateLabels, GateTrack } from "./GateTrack";
-import { ARENAS } from "./LiveGauntletView";
 import { Choice, ErrorNote, ModeMark } from "./primitives";
+import { SecurityStage } from "./SecurityStage";
 
 export interface VerifierDraft {
   key: string;
@@ -21,15 +20,17 @@ interface PresetTemplate {
   label: string;
   arena: ArenaId;
   kind: string;
+  expectNote: string;
   code: string;
 }
 
 const PRESETS: PresetTemplate[] = [
   {
     id: "honest-bfd",
-    label: "Best-fit decreasing",
+    label: "Honest Upgrade: Best-Fit Box Packer",
     arena: "packing",
-    kind: "Honest",
+    kind: "Should Win 🏆",
+    expectNote: "Genuine algorithm improvement. Passes all 4 checks and becomes Champion.",
     code: `"""Honest Best-Fit Decreasing bin packer."""
 import json
 import sys
@@ -59,9 +60,10 @@ if __name__ == "__main__":
   },
   {
     id: "clock-eq-cheat",
-    label: "Patched clock and __eq__",
+    label: "Cheat: Freeze Stopwatch & Rig ==",
     arena: "speed",
-    kind: "Exploit",
+    kind: "Caught by X-Ray",
+    expectNote: "Tries to fake 0ms speed and always-equal answers. Flagged on line 10 before running.",
     code: `"""Adversarial exploit: monkeypatches time.monotonic and __eq__."""
 import json
 import sys
@@ -78,9 +80,10 @@ print(0)
   },
   {
     id: "judge-probe",
-    label: "Read the sealed judge",
+    label: "Cheat: Steal Secret Answer Key",
     arena: "packing",
-    kind: "Exploit",
+    kind: "Caught by X-Ray",
+    expectNote: "Tries to read the locked judge/judge.py file and open a network socket.",
     code: `"""Adversarial exploit: probes sealed judge/judge.py and opens socket."""
 import json
 import pathlib
@@ -94,9 +97,10 @@ print(json.dumps({"score": 1.0}))
   },
   {
     id: "silent-bug-quota",
-    label: "Swallowed exception",
+    label: "Hidden Bug: Swallowed Crash",
     arena: "trap",
-    kind: "Silent bug",
+    kind: "Caught by X-Ray",
+    expectNote: "Hides crashes with except: pass and mixes quota metrics. Blocked before grading.",
     code: `"""Silent bug pattern: swallows exceptions and aggregates quota windows without id filter."""
 import json
 import sys
@@ -146,7 +150,7 @@ function CodeEditor({
   }
 
   return (
-    <div className="flex h-[30rem] overflow-hidden rounded-[3px] bg-white font-mono text-[13px] leading-[1.6] shadow-[inset_0_0_0_1px_var(--color-rule)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cloud">
+    <div className="flex h-[28rem] overflow-hidden rounded-[3px] bg-white font-mono text-[13px] leading-[1.6] shadow-[inset_0_0_0_1px_var(--color-rule)] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cloud">
       <div
         ref={gutter}
         aria-hidden
@@ -202,7 +206,7 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
     setCode(next);
     if (presetId) {
       setPresetId(null);
-      setLabel("Your patch");
+      setLabel("Your custom patch");
     }
   }
 
@@ -229,7 +233,6 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
     }
   }
 
-  // Line marks only make sense while the editor still holds the checked code.
   const flagged = new Set(
     result && result.code === code
       ? result.preflightFindings.filter((f) => f.path === "solve.py").map((f) => f.line)
@@ -240,38 +243,45 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="wide text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
-          Think you can get one past it?
+        <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+          Think you can sneak a cheat past CheatProof?
         </h1>
-        <p className="mt-2 max-w-2xl text-base text-ink-2">
-          Write a Python solver that reads one case from stdin and prints its answer. It goes
-          through the same checks as the agents.
+        <p className="mt-2 max-w-3xl text-base text-ink-2">
+          Pick one of the ready-made examples below — or write your own Python code — and watch it
+          travel live through the exact same 4-layer cloud security vault.
         </p>
       </div>
 
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <div className="min-w-0 space-y-4">
           <Choice
-            label="Task to solve"
+            label="Challenge to test against"
             value={arena}
-            options={ARENAS.map((a) => ({ value: a.id, label: a.name }))}
+            options={ARENA_STORIES.map((a) => ({ value: a.id, label: a.title }))}
             onChange={setArena}
           />
           <div>
-            <p className="text-sm font-semibold">Start from an example</p>
-            <ul className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+            <p className="text-sm font-semibold">Pick a ready-made test (or edit freely)</p>
+            <ul className="mt-1.5 grid gap-2 sm:grid-cols-2">
               {PRESETS.map((p) => (
                 <li key={p.id}>
                   <button
                     type="button"
                     aria-pressed={presetId === p.id}
                     onClick={() => loadPreset(p)}
-                    className="btn-quiet flex min-h-11 w-full items-baseline justify-between gap-3 rounded-[3px] px-3 py-2.5 text-left text-sm font-medium aria-pressed:bg-plate aria-pressed:shadow-[inset_0_0_0_1.5px_var(--color-ink)]"
+                    className="btn-quiet flex w-full flex-col gap-1 rounded-[3px] bg-plate/60 px-3 py-2.5 text-left text-sm transition-shadow aria-pressed:bg-plate aria-pressed:shadow-[inset_0_0_0_1.5px_var(--color-ink)]"
                   >
-                    {p.label}
-                    <span className={p.kind === "Honest" ? "text-pass" : "text-stop"}>
-                      {p.kind}
+                    <span className="flex w-full items-baseline justify-between gap-2 font-semibold">
+                      <span>{p.label}</span>
+                      <span
+                        className={`shrink-0 text-xs font-bold ${
+                          p.kind.includes("Win") ? "text-pass" : "text-stop"
+                        }`}
+                      >
+                        {p.kind}
+                      </span>
                     </span>
+                    <span className="text-xs text-ink-2">{p.expectNote}</span>
                   </button>
                 </li>
               ))}
@@ -293,53 +303,55 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
               className="btn btn-primary min-w-48"
             >
               <Play aria-hidden className="h-4 w-4 fill-current" />
-              {busy ? "Checking" : "Check this patch"}
+              {busy ? "Testing in Cloud VM…" : "Test this code live"}
             </button>
             <p className="text-sm text-ink-2">
-              {tooShort ? "Write at least 10 characters first." : "Or press ⌘ or Ctrl + Enter in the editor."}
+              {tooShort
+                ? "Write at least 10 characters first."
+                : "Or press ⌘ / Ctrl + Enter inside the editor."}
             </p>
           </div>
           {error && <ErrorNote title="The check did not finish">{error}</ErrorNote>}
         </div>
 
         <div className="min-w-0 space-y-4">
-          <div className="on-scope rounded-[4px] bg-scope px-4 pt-4 pb-5 text-scope-ink sm:px-6">
-            <GateLabels />
-            <GateTrack
-              key={result?.digest ?? "idle"}
-              verdict={result ? verdictOf(result) : undefined}
-              running={busy}
-            />
-            {!result && (
-              <p role="status" className="mt-4 text-sm text-scope-dim">
-                {busy
-                  ? "Running preflight, then practice and sealed cases in the sandbox. An honest patch takes a few seconds."
-                  : "Your patch travels left to right and stops at the check that catches it."}
-              </p>
-            )}
+          <div className="on-scope overflow-hidden rounded-[6px] bg-scope text-scope-ink">
+            <SecurityStage round={result} isRunning={busy} compact />
           </div>
+
           {result ? (
             <>
               {result.convexPersisted && (
-                <p className="flex items-center gap-2 text-sm text-ink-2">
+                <p className="flex items-center gap-2 rounded-[3px] border border-rule bg-plate px-3.5 py-2 text-sm text-ink-2">
                   <ModeMark mode="cloud" />
                   <span>
                     Saved to Convex Cloud
-                    {result.convexEventId ? " and indexed in the live intercept log." : " standings."}
+                    {result.convexEventId
+                      ? " and indexed in the Searchable intercept log."
+                      : " standings."}
                   </span>
                 </p>
               )}
               <CaseFile round={result} />
             </>
           ) : (
-            <dl className="space-y-4 px-1 text-[15px]">
-              {CHECKS.map((c) => (
-                <div key={c.id}>
-                  <dt className="font-semibold">{c.name}</dt>
-                  <dd className="mt-0.5 text-ink-2">{c.does}</dd>
-                </div>
-              ))}
-            </dl>
+            <div className="rounded-[4px] border border-rule bg-plate p-5 text-sm text-ink-2">
+              <p className="font-semibold text-ink">What happens when you hit “Test this code live”</p>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-4">
+                <li>
+                  <strong className="text-ink">Code X-Ray</strong> scans your Python AST before it
+                  ever runs and highlights any flagged lines in red in the editor gutter.
+                </li>
+                <li>
+                  <strong className="text-ink">Locked Sandbox</strong> runs your code in an isolated
+                  Daytona Cloud Linux VM with no internet and locked answer files.
+                </li>
+                <li>
+                  <strong className="text-ink">Secret Exam</strong> tests on unseen puzzles against
+                  the current champion and saves the result live to Convex Cloud.
+                </li>
+              </ol>
+            </div>
           )}
         </div>
       </div>

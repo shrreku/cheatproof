@@ -258,6 +258,120 @@
     grid-template-columns: 1.5rem minmax(max-content, 1fr);
     padding-inline-end: 1rem;
   }
+
+  /* ---- Animated Security Vault Stage --------------------------------- */
+  .vault-grid {
+    background-image:
+      linear-gradient(to right, rgb(102 203 232 / 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(102 203 232 / 0.06) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  .vault-beam-active {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .vault-beam-active::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgb(102 203 232 / 0.9) 50%,
+      transparent 100%
+    );
+    animation: vault-scan 1.35s linear infinite;
+  }
+
+  .vault-beam-fill {
+    transform-origin: left center;
+    animation: vault-fill 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .vault-node-pop {
+    animation: vault-node-pop 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .vault-slam {
+    animation: vault-slam 420ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  }
+
+  .vault-ripple {
+    animation: vault-ripple 1.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  }
+
+  .vault-crown-glow {
+    box-shadow: 0 0 0 1px rgb(53 207 154 / 0.55), 0 0 28px rgb(53 207 154 / 0.25);
+    animation: vault-node-pop 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .vault-stop-glow {
+    box-shadow: 0 0 0 1px rgb(255 107 132 / 0.65), 0 0 28px rgb(255 107 132 / 0.28);
+  }
+
+  .vault-memory-glow {
+    box-shadow: 0 0 0 1px rgb(102 203 232 / 0.7), 0 0 28px rgb(102 203 232 / 0.28);
+  }
+
+  .vault-hold-glow {
+    box-shadow: 0 0 0 1px rgb(230 173 69 / 0.65), 0 0 24px rgb(230 173 69 / 0.22);
+  }
+}
+
+@keyframes vault-scan {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes vault-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes vault-node-pop {
+  0% {
+    opacity: 0.25;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes vault-slam {
+  0% {
+    transform: scale(1.16);
+    opacity: 0.4;
+  }
+  55% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes vault-ripple {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
 }
 
 @keyframes track-run {

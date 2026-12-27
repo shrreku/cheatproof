@@ -72,7 +72,7 @@ function ConvexLiveTelemetryInner({
         <SectionHead title="Arena standings">
           <span className="inline-flex items-baseline gap-2">
             <ModeMark mode="cloud" />
-            Live Convex leaderboard ({selectedArena})
+            Live Convex leaderboard — honest wins vs. blocked cheats ({selectedArena})
           </span>
         </SectionHead>
         {!standings ? (
@@ -136,7 +136,7 @@ function ConvexLiveTelemetryInner({
         <SectionHead title="Searchable intercept log">
           <span className="inline-flex items-baseline gap-2">
             <ModeMark mode="cloud" />
-            Convex full-text search index (
+            Every caught cheat saved in Convex full-text search (
             {events ? `${events.length} ${events.length === 1 ? "match" : "matches"}` : "loading"})
           </span>
         </SectionHead>

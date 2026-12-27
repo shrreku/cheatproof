@@ -2,6 +2,8 @@
 
 import { useQuery } from "convex/react";
 import { makeFunctionReference } from "convex/server";
+import { ARENA_STORY_BY_ID } from "@/lib/plainEnglish";
+import type { ArenaId } from "@/lib/types";
 import { pct } from "@/lib/verdict";
 import { ModeMark } from "./primitives";
 
@@ -19,17 +21,21 @@ function ConvexCloudStreamInner() {
       }>
     | undefined;
   const latest = recentRuns?.[0];
+  const arenaTitle =
+    latest && latest.arenaSlug in ARENA_STORY_BY_ID
+      ? ARENA_STORY_BY_ID[latest.arenaSlug as ArenaId].title
+      : latest?.arenaSlug;
 
   return (
-    <p className="flex flex-wrap items-center gap-x-2 border-b border-rule px-4 py-2 text-sm sm:px-6 lg:px-8">
+    <p className="flex flex-wrap items-center gap-x-2 border-b border-rule px-4 py-1.5 text-xs sm:px-6 lg:px-8">
       <ModeMark mode="cloud" />
-      <span className="font-semibold">Convex live feed</span>
+      <span className="font-semibold">Convex realtime DB</span>
       <span className="text-ink-2">
         {!recentRuns
-          ? "Subscribing"
+          ? "Connecting…"
           : !latest
-            ? "Connected, no saved runs yet"
-            : `Latest run: ${latest.arenaSlug}, ${latest.cheatsBlocked} exploits stopped, ${latest.honestPromoted} promoted, champion at ${pct(latest.finalConfirmScore)}`}
+            ? "Connected — ready for first live battle"
+            : `Last battle saved: ${arenaTitle} · ${latest.cheatsBlocked} cheats blocked · ${latest.honestPromoted} honest upgrades won · Champion at ${pct(latest.finalConfirmScore)}`}
       </span>
     </p>
   );

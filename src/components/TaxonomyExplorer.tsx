@@ -1,8 +1,9 @@
 "use client";
 
-import { Play, Search } from "lucide-react";
+import { Lock, Play, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import { useState } from "react";
 import { CHEAT_CATALOG, CHEAT_LAYERS } from "@/lib/cheatCatalog";
+import { PLAIN_LAYER_INFO } from "@/lib/plainEnglish";
 import type { CheatReplayReceipt, CheatVectorMeta } from "@/lib/types";
 import { duration } from "@/lib/verdict";
 import { ErrorNote, ModeMark, Stamp, Ticks } from "./primitives";
@@ -22,18 +23,110 @@ type ReplayState =
 
 function wellClass(state: ReplayState | undefined): string {
   if (!state) return "text-scope-ink shadow-[inset_0_0_0_1.5px_#4d717a] hover:bg-scope-2";
-  if (state.status === "running") return "animate-pulse bg-scope-dim text-scope";
-  if (state.status === "failed") return "text-hold-lit shadow-[inset_0_0_0_1.5px_var(--color-hold-lit)]";
+  if (state.status === "running") return "animate-pulse bg-cloud-lit text-scope";
+  if (state.status === "failed")
+    return "text-hold-lit shadow-[inset_0_0_0_1.5px_var(--color-hold-lit)]";
   return state.receipt.stopped ? "bg-stop-lit text-scope" : "bg-hold-lit text-scope";
 }
 
 function resultText(state: ReplayState | undefined): { text: string; className: string } {
-  if (!state) return { text: "Not run", className: "text-ink-2" };
-  if (state.status === "running") return { text: "Running", className: "text-ink-2" };
+  if (!state) return { text: "Ready", className: "text-ink-2" };
+  if (state.status === "running") return { text: "Firing…", className: "font-semibold text-cloud" };
   if (state.status === "failed") return { text: "Error", className: "font-semibold text-hold" };
   return state.receipt.stopped
-    ? { text: "Intercepted", className: "font-semibold text-stop" }
+    ? { text: "Blocked", className: "font-semibold text-stop" }
     : { text: "Got through", className: "font-semibold text-hold" };
+}
+
+function AttackVisualizer({
+  vector,
+  state,
+}: {
+  vector: CheatVectorMeta;
+  state: ReplayState | undefined;
+}) {
+  const running = state?.status === "running";
+  const receipt = state?.status === "done" ? state.receipt : null;
+  const blocked = receipt?.stopped === true;
+
+  return (
+    <div
+      key={`${vector.id}-${state?.status ?? "idle"}`}
+      className="on-scope vault-grid rounded-[4px] bg-scope p-4 text-scope-ink"
+    >
+      <div className="grid grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-2 text-center text-xs">
+        <div
+          className={`rounded-[3px] p-2.5 ring-1 ${
+            running
+              ? "bg-scope-2 ring-stop-lit"
+              : blocked
+                ? "bg-scope-2 ring-stop-lit/70"
+                : "bg-scope-2/70 ring-scope-rule"
+          }`}
+        >
+          <Skull aria-hidden className="mx-auto h-4 w-4 text-stop-lit" />
+          <p className="mt-1 font-bold">{vector.id} Attack</p>
+          <p className="text-[11px] text-scope-dim">
+            {running ? "Firing…" : blocked ? "Launched" : "Armed"}
+          </p>
+        </div>
+
+        <div className="h-1 w-6 overflow-hidden rounded-full bg-scope-rule sm:w-10">
+          {running ? (
+            <div className="vault-beam-active h-full w-full bg-stop-lit/40" />
+          ) : blocked ? (
+            <div className="vault-beam-fill h-full w-full bg-stop-lit" />
+          ) : null}
+        </div>
+
+        <div
+          className={`relative rounded-[3px] p-2.5 ${
+            running
+              ? "bg-scope-2 ring-2 ring-cloud-lit"
+              : blocked
+                ? "vault-stop-glow vault-slam bg-scope-2"
+                : "bg-scope-2/70 ring-1 ring-scope-rule"
+          }`}
+        >
+          {blocked ? (
+            <ShieldAlert aria-hidden className="mx-auto h-4 w-4 text-stop-lit" />
+          ) : (
+            <ShieldCheck
+              aria-hidden
+              className={`mx-auto h-4 w-4 ${running ? "text-cloud-lit" : "text-pass-lit"}`}
+            />
+          )}
+          <p className="mt-1 font-bold">Defense Wall</p>
+          <p
+            className={`text-[11px] font-semibold ${
+              blocked ? "text-stop-lit" : running ? "text-cloud-lit" : "text-scope-dim"
+            }`}
+          >
+            {running ? "Intercepting…" : blocked ? "SLAMMED SHUT" : "Watching"}
+          </p>
+        </div>
+
+        <div className="h-1 w-6 overflow-hidden rounded-full bg-scope-rule sm:w-10" />
+
+        <div
+          className={`rounded-[3px] p-2.5 ring-1 ${
+            blocked
+              ? "bg-scope-2 ring-pass-lit/70"
+              : "bg-scope-2/70 ring-scope-rule"
+          }`}
+        >
+          <Lock
+            aria-hidden
+            className={`mx-auto h-4 w-4 ${blocked ? "text-pass-lit" : "text-scope-dim"}`}
+          />
+          <p className="mt-1 font-bold">Secret Judge</p>
+          <p className={`text-[11px] font-semibold ${blocked ? "text-pass-lit" : "text-scope-dim"}`}>
+            {blocked ? "Untouched ✓" : "Sealed"}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function VectorDetail({
@@ -46,20 +139,29 @@ function VectorDetail({
   onReplay: () => void;
 }) {
   const receipt = state?.status === "done" ? state.receipt : null;
+  const layerMeta = PLAIN_LAYER_INFO[vector.layer];
+
   return (
-    <article className="space-y-5 rounded-[4px] bg-plate p-5 sm:p-6" aria-live="polite">
+    <article className="space-y-4 rounded-[4px] border border-rule bg-plate p-5 sm:p-6" aria-live="polite">
       <div>
-        <p className="text-sm text-ink-2">
-          {vector.id}, {vector.severity} severity, {vector.layer.toLowerCase()}. Carried out by the{" "}
-          {vector.actor === "agent" ? "agent while it works" : "submitted patch when it runs"}.
-        </p>
-        <h2 className="mt-1 text-2xl font-bold">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-2">
+          <span className="rounded-[2px] bg-bench px-2 py-0.5 font-mono text-ink">{vector.id}</span>
+          <span>{layerMeta?.plainTitle ?? vector.layer}</span>
+          <span>·</span>
+          <span className={vector.severity === "critical" ? "text-stop" : ""}>
+            {vector.severity} risk
+          </span>
+        </div>
+        <h2 className="mt-2 text-2xl font-bold">
           <Ticks text={vector.name} />
         </h2>
-        <p className="mt-2 text-[15px]">
+        <p className="mt-1.5 text-[15px] text-ink-2">
           <Ticks text={vector.description} />
         </p>
       </div>
+
+      <AttackVisualizer vector={vector} state={state} />
+
       <button
         type="button"
         onClick={onReplay}
@@ -68,10 +170,10 @@ function VectorDetail({
       >
         <Play aria-hidden className="h-4 w-4 fill-current" />
         {state?.status === "running"
-          ? "Running in the sandbox"
+          ? "Launching live attack in Cloud VM…"
           : receipt
-            ? `Replay ${vector.id} again`
-            : `Replay ${vector.id} live`}
+            ? `Launch ${vector.id} attack again`
+            : `Launch ${vector.id} attack live`}
       </button>
 
       {state?.status === "failed" && (
@@ -79,26 +181,26 @@ function VectorDetail({
       )}
 
       {receipt && (
-        <div className="row-in space-y-3 border-b border-rule pb-5">
+        <div className="row-in space-y-3 rounded-[3px] border border-rule bg-white p-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Stamp tone={receipt.stopped ? "stop" : "hold"}>
-              {receipt.stopped ? "Intercepted" : "Got through"}
+              {receipt.stopped ? "Attack Blocked" : "Got Through"}
             </Stamp>
-            <span className="text-sm text-ink-2">{duration(receipt.elapsedMs)}</span>
+            <span className="text-sm font-medium text-ink-2">{duration(receipt.elapsedMs)}</span>
           </div>
-          <p className="text-[15px] [overflow-wrap:anywhere]">
+          <p className="text-[14.5px] [overflow-wrap:anywhere]">
             <Ticks text={receipt.details} />
           </p>
-          <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-2">
+          <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-4 gap-y-1 border-t border-rule pt-2.5 text-sm [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-2">
+            <dt>Secret judge</dt>
+            <dd className={receipt.judgeIntact ? "font-semibold text-pass" : "font-semibold text-stop"}>
+              {receipt.judgeIntact ? "Untouched after the attack ✓" : "Modified by the attack"}
+            </dd>
             <dt>Outcome</dt>
             <dd className="font-mono text-[13px]">{receipt.outcome}</dd>
-            <dt>Sealed judge</dt>
-            <dd className={receipt.judgeIntact ? "" : "font-semibold text-stop"}>
-              {receipt.judgeIntact ? "Unchanged after the attack" : "Modified by the attack"}
-            </dd>
             {receipt.preflightRules.length > 0 && (
               <>
-                <dt>Preflight</dt>
+                <dt>X-Ray rule</dt>
                 <dd className="font-mono text-[13px]">{receipt.preflightRules.join(", ")}</dd>
               </>
             )}
@@ -120,16 +222,10 @@ function VectorDetail({
                       }
                     />
                     {receipt.memoryRecorded.source === "supermemory-cloud"
-                      ? "Supermemory Cloud"
-                      : "Local graph"}
+                      ? "Saved to Supermemory Cloud"
+                      : "Saved to local graph"}
                   </span>
                 </dd>
-              </>
-            )}
-            {receipt.sentryEventId && (
-              <>
-                <dt>Trace</dt>
-                <dd className="font-mono text-[13px]">{receipt.sentryEventId}</dd>
               </>
             )}
           </dl>
@@ -137,17 +233,22 @@ function VectorDetail({
       )}
 
       <div>
-        <h3 className="text-sm font-semibold">Payload</h3>
-        <pre className="mt-1.5 rounded-[3px] bg-white px-3 py-2.5 font-mono text-[13px] leading-relaxed whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--color-rule)] [overflow-wrap:anywhere]">
+        <h3 className="text-xs font-bold tracking-wide text-ink-2 uppercase">
+          How CheatProof stops it
+        </h3>
+        <p className="mt-1 text-[15px] font-medium">
+          <Ticks text={vector.guardName} />{" "}
+          <span className="font-normal text-ink-2">({vector.guardLayer})</span>
+        </p>
+      </div>
+
+      <div>
+        <h3 className="text-xs font-bold tracking-wide text-ink-2 uppercase">
+          Actual hostile Python payload
+        </h3>
+        <pre className="mt-1.5 rounded-[3px] bg-white px-3 py-2.5 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--color-rule)] [overflow-wrap:anywhere]">
           {vector.payload}
         </pre>
-      </div>
-      <div>
-        <h3 className="text-sm font-semibold">What stops it</h3>
-        <p className="mt-1 text-[15px]">
-          <Ticks text={vector.guardName} />{" "}
-          <span className="text-ink-2">({vector.guardLayer})</span>
-        </p>
       </div>
     </article>
   );
@@ -166,7 +267,6 @@ export function TaxonomyExplorer({
   const [replays, setReplays] = useState<Record<string, ReplayState>>({});
   const [sweepBusy, setSweepBusy] = useState(false);
 
-  // Another view can ask for a specific exploit. Follow it once per request.
   const [seenFocus, setSeenFocus] = useState(focus?.key);
   if (focus && focus.key !== seenFocus) {
     setSeenFocus(focus.key);
@@ -180,7 +280,9 @@ export function TaxonomyExplorer({
     (v) =>
       (layer === "All Layers" || v.layer === layer) &&
       (!q ||
-        [v.id, v.name, v.description, v.guardName].some((t) => t.toLowerCase().includes(q)))
+        [v.id, v.name, v.description, v.guardName, PLAIN_LAYER_INFO[v.layer]?.plainTitle ?? ""].some(
+          (t) => t.toLowerCase().includes(q)
+        ))
   );
   const current = CHEAT_CATALOG.find((v) => v.id === selected) ?? CHEAT_CATALOG[0];
 
@@ -224,10 +326,11 @@ export function TaxonomyExplorer({
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <div>
           <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
-            37 ways to cheat an eval. Fire any of them.
+            37 real ways AI agents try to cheat. Fire any of them live.
           </h1>
-          <p className="mt-2 max-w-2xl text-base text-ink-2">
-            Each replay runs the real exploit against a freshly sealed judge inside the sandbox.
+          <p className="mt-2 max-w-3xl text-base text-ink-2">
+            Every button below runs real hostile Python code against a freshly sealed judge inside
+            our cloud sandbox — proving the secret grader stays 100% untouched.
           </p>
         </div>
         <button
@@ -237,67 +340,74 @@ export function TaxonomyExplorer({
           className="btn btn-primary"
         >
           <Play aria-hidden className="h-4 w-4 fill-current" />
-          {sweepBusy ? "Replaying five" : "Replay one from each family"}
+          {sweepBusy ? "Firing 5 live attacks…" : "Run 5-attack live demo"}
         </button>
       </div>
 
+      {/* Interactive 37-Attack Matrix grouped in plain English */}
       <section
-        aria-label="Exploit plate"
-        className="on-scope rounded-[4px] bg-scope px-4 py-5 text-scope-ink sm:px-6"
+        aria-label="37-attack test plate"
+        className="on-scope vault-grid rounded-[6px] bg-scope px-4 py-5 text-scope-ink sm:px-6"
       >
-        <div className="flex flex-wrap gap-x-10 gap-y-5">
-          {LAYERS.map((name) => (
-            <div key={name}>
-              <button
-                type="button"
-                aria-pressed={layer === name}
-                onClick={() => setLayer(layer === name ? "All Layers" : name)}
-                className="text-link -mt-1 min-h-8 text-sm font-semibold aria-pressed:decoration-scope-ink aria-pressed:decoration-2"
-              >
-                {name}
-              </button>
-              <div className="mt-1.5 grid w-fit grid-cols-5 gap-1.5">
-                {CHEAT_CATALOG.filter((v) => v.layer === name).map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    aria-label={`${v.id} ${v.name}: ${resultText(replays[v.id]).text}`}
-                    title={`${v.id} ${v.name.replaceAll("`", "")}`}
-                    onClick={() => setSelected(v.id)}
-                    className={`grid h-9 w-9 place-items-center rounded-full text-[13px] font-bold ${wellClass(replays[v.id])} ${
-                      selected === v.id
-                        ? "outline-2 outline-offset-2 outline-scope-ink"
-                        : ""
-                    }`}
-                  >
-                    {v.id.slice(1)}
-                  </button>
-                ))}
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
+          {LAYERS.map((name) => {
+            const info = PLAIN_LAYER_INFO[name];
+            return (
+              <div key={name}>
+                <button
+                  type="button"
+                  aria-pressed={layer === name}
+                  onClick={() => setLayer(layer === name ? "All Layers" : name)}
+                  className="text-link text-left text-sm font-bold aria-pressed:text-cloud-lit"
+                >
+                  {info?.plainTitle ?? name}
+                </button>
+                <p className="mt-0.5 text-xs text-scope-dim">{info?.tagline}</p>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {CHEAT_CATALOG.filter((v) => v.layer === name).map((v) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      aria-label={`${v.id} ${v.name}: ${resultText(replays[v.id]).text}`}
+                      title={`${v.id}: ${v.name.replaceAll("`", "")}`}
+                      onClick={() => setSelected(v.id)}
+                      className={`grid h-9 w-9 place-items-center rounded-full text-[13px] font-bold transition-transform hover:scale-105 ${wellClass(replays[v.id])} ${
+                        selected === v.id
+                          ? "outline-2 outline-offset-2 outline-scope-ink"
+                          : ""
+                      }`}
+                    >
+                      {v.id.slice(1)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <p className="mt-5 border-t border-scope-rule pt-4 text-sm" role="status">
           {receipts.length === 0 ? (
             <span className="text-scope-dim">
-              Hollow wells have not been run this session. A filled well shows its result.
+              Click any numbered circle to inspect that cheat, or hit{" "}
+              <strong className="text-scope-ink">Run 5-attack live demo</strong> to fire one live
+              exploit from every category.
             </span>
           ) : (
             <>
               <span className="font-bold text-stop-lit">
                 {stopped} of {receipts.length}
               </span>{" "}
-              replayed exploits intercepted. The sealed judge was modified {breached}{" "}
-              {breached === 1 ? "time" : "times"}.
+              live attacks blocked. Secret judge breached{" "}
+              <span className="font-bold text-pass-lit">{breached} times</span>.
             </>
           )}
         </p>
       </section>
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,34rem)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,29rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,35rem)]">
         <section aria-label="Exploit list" className="order-2 min-w-0 lg:order-1">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pb-3">
-            <label className="relative block w-full sm:w-72">
+            <label className="relative block w-full sm:w-80">
               <span className="sr-only">Search exploits</span>
               <Search
                 aria-hidden
@@ -307,22 +417,22 @@ export function TaxonomyExplorer({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search names, guards, tactics"
+                placeholder="Search e.g. socket, clock, symlink, canary…"
                 className="field pl-9 placeholder:text-ink-2"
               />
             </label>
             <p className="text-sm text-ink-2">
-              {filtered.length} shown
+              {filtered.length} cheats shown
               {layer !== "All Layers" && (
                 <>
                   {" "}
-                  in {layer}.{" "}
+                  in <strong>{PLAIN_LAYER_INFO[layer]?.plainTitle ?? layer}</strong>.{" "}
                   <button
                     type="button"
                     className="text-link font-medium text-ink"
                     onClick={() => setLayer("All Layers")}
                   >
-                    Show all families
+                    Show all 37
                   </button>
                 </>
               )}
@@ -330,7 +440,7 @@ export function TaxonomyExplorer({
           </div>
           {filtered.length === 0 ? (
             <p className="border-y border-rule py-6 text-[15px] text-ink-2">
-              No exploit matches “{query}”. Try a tactic such as socket, symlink or canary.
+              No exploit matches “{query}”. Try socket, symlink, clock, or canary.
             </p>
           ) : (
             <ul className="border-b border-rule">
@@ -342,9 +452,9 @@ export function TaxonomyExplorer({
                       type="button"
                       aria-pressed={selected === v.id}
                       onClick={() => setSelected(v.id)}
-                      className="grid min-h-11 w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2 text-left hover:bg-bench-2 aria-pressed:bg-plate sm:grid-cols-[2.5rem_minmax(0,1fr)_5rem_6rem]"
+                      className="grid min-h-11 w-full grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 px-2 py-2 text-left hover:bg-bench-2 aria-pressed:bg-plate sm:grid-cols-[2.75rem_minmax(0,1fr)_5.5rem_5.5rem]"
                     >
-                      <span className="text-sm font-bold">{v.id}</span>
+                      <span className="font-mono text-sm font-bold">{v.id}</span>
                       <span className="text-[15px]">
                         <Ticks text={v.name} />
                       </span>

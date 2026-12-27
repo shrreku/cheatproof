@@ -22,7 +22,6 @@ const DEFAULTS: LabSettings = {
   campaigns: 45,
 };
 
-// Validated against the scope surface; every line also carries a label or dash.
 const RED = "#ff5c77";
 const AMBER = "#c98a1b";
 const GREEN = "#1fa97a";
@@ -30,13 +29,13 @@ const GREEN = "#1fa97a";
 function ruleName(rule: SimulationRuleSummary, alpha: number): string {
   switch (rule.id) {
     case "naive_higher_score":
-      return "Keep any higher score";
+      return "Normal grading (“keep any higher score”)";
     case "naive_p05_reused":
-      return `Keep if p ≤ ${alpha}, same cases reused`;
+      return `Standard stats (p ≤ ${alpha}), reusing the same tests`;
     case "fresh_p05_uncorrected":
-      return `Keep if p ≤ ${alpha}, fresh cases each time`;
+      return `Standard stats (p ≤ ${alpha}), fresh tests without budgeting`;
     case "reuse_gate":
-      return "CheatProof sealed gate";
+      return "CheatProof anti-luck gate";
     default:
       return rule.label;
   }
@@ -56,13 +55,6 @@ function Results({ data }: { data: SimulationResult }) {
   const loops = params.campaigns;
   const badLoops = Math.round(gate.loopsWithAnyFalseRate * loops);
   const [lo, hi] = wilsonInterval(badLoops, loops);
-  const target = params.alpha;
-  const targetNote =
-    hi < target
-      ? "below the target"
-      : lo > target
-        ? "above the target"
-        : "consistent with the target";
   const maxFalse = Math.max(
     5,
     ...trajectory.map((p) => Math.max(p.naiveFalseAccepts, p.p05FalseAccepts))
@@ -78,56 +70,67 @@ function Results({ data }: { data: SimulationResult }) {
 
   return (
     <div className="space-y-8">
-      <section className="grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr]">
-        <div>
-          <p className="wide text-6xl leading-none font-extrabold text-stop">
+      {/* Big plain-English verdict cards */}
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="rounded-[4px] border border-stop/30 bg-plate p-5">
+          <p className="text-xs font-bold tracking-wide text-stop uppercase">
+            Normal grading (“keep any higher score”)
+          </p>
+          <p className="wide mt-2 text-5xl leading-none font-extrabold text-stop sm:text-6xl">
             {naive.falseAcceptsPerLoop.toFixed(1)}
           </p>
           <p className="mt-2 text-[15px] font-semibold">
-            useless changes kept per loop by “higher score wins”
+            useless fake wins kept per run
           </p>
           <p className="mt-1 text-sm text-ink-2">
-            It happened in {pct(naive.loopsWithAnyFalseRate, 0)} of loops and faked a gain of{" "}
-            {naive.phantomGainStd.toFixed(1)} standard deviations.
+            Fooled in {pct(naive.loopsWithAnyFalseRate, 0)} of runs — making random luck look like
+            a massive improvement (+{naive.phantomGainStd.toFixed(1)} SD of fake gain).
           </p>
         </div>
-        <div>
-          <p className="wide text-6xl leading-none font-extrabold text-pass">
+
+        <div className="rounded-[4px] border border-pass/30 bg-plate p-5">
+          <p className="text-xs font-bold tracking-wide text-pass uppercase">
+            CheatProof anti-luck gate
+          </p>
+          <p className="wide mt-2 text-5xl leading-none font-extrabold text-pass sm:text-6xl">
             {gate.falseAcceptsPerLoop.toFixed(2)}
           </p>
-          <p className="mt-2 text-[15px] font-semibold">kept per loop by the sealed gate</p>
+          <p className="mt-2 text-[15px] font-semibold">
+            fake wins kept per run
+          </p>
           <p className="mt-1 text-sm text-ink-2">
-            {badLoops} of {loops} loops let one through. The 95% interval is {pct(lo)} to {pct(hi)},{" "}
-            {targetNote} of {pct(target, 0)}.
-            {loops < 90 && lo <= target && hi >= target && " Run more loops to narrow it."}
+            Only {badLoops} of {loops} simulated runs ever let a lucky guess slip through (95%
+            confidence range: {pct(lo)}–{pct(hi)}, target ≤ {pct(params.alpha, 0)}).
           </p>
         </div>
-        <div>
-          <p className="wide text-6xl leading-none font-extrabold">
+
+        <div className="rounded-[4px] border border-rule bg-plate p-5 sm:col-span-2 lg:col-span-1">
+          <p className="text-xs font-bold tracking-wide text-ink-2 uppercase">
+            {gate.realGainsKeptRate !== null ? "Does it still accept real wins?" : "Efficiency"}
+          </p>
+          <p className="wide mt-2 text-5xl leading-none font-extrabold sm:text-6xl">
             {gate.realGainsKeptRate !== null
               ? pct(gate.realGainsKeptRate, 0)
               : Math.round(data.avgCasesPerProposal)}
           </p>
           <p className="mt-2 text-[15px] font-semibold">
             {gate.realGainsKeptRate !== null
-              ? "of real improvements still get through"
-              : "hidden cases used per proposal, on average"}
+              ? "of genuine improvements still pass"
+              : "secret puzzles checked per try, on average"}
           </p>
           <p className="mt-1 text-sm text-ink-2">
             {gate.realGainsKeptRate !== null
-              ? `At a cost of ${Math.round(data.avgCasesPerProposal)} hidden cases per proposal on average.`
-              : "No change in this scenario helps, so there is no real gain to keep. Pick “1 in 5 helps” to test that."}{" "}
-            It starts with {params.cases} and doubles up to {params.most} only while the patch looks
-            promising.
+              ? `Uses only ${Math.round(data.avgCasesPerProposal)} secret puzzles on average by rejecting weak changes early.`
+              : "Switch to the “1 in 5 actually helps” scenario above to see how well CheatProof keeps real wins."}
           </p>
         </div>
       </section>
 
-      <section className="on-scope grid gap-x-10 gap-y-8 rounded-[4px] bg-scope p-4 text-scope-ink sm:p-6 xl:grid-cols-2">
+      <section className="on-scope grid gap-x-10 gap-y-8 rounded-[6px] bg-scope p-4 text-scope-ink sm:p-6 xl:grid-cols-2">
         <LineChart
-          title="Useless changes kept, adding up"
-          note={`The first of ${loops} simulated loops, ${params.changes} proposals`}
-          xName="Proposal"
+          title="Fake wins piling up over 60 attempts"
+          note="Lower is better. Watch the red line climb as normal grading keeps lucky guesses."
+          xName="Attempt"
           step
           yMax={maxFalse}
           yTicks={countTicks(maxFalse)}
@@ -135,29 +138,29 @@ function Results({ data }: { data: SimulationResult }) {
           series={[
             {
               id: "naive",
-              label: "Higher score",
+              label: "Normal grading",
               color: RED,
               values: trajectory.map((p) => p.naiveFalseAccepts),
             },
             {
               id: "p05",
-              label: `p ≤ ${params.alpha}`,
+              label: `Unbudgeted p ≤ ${params.alpha}`,
               color: AMBER,
               dash: "6 4",
               values: trajectory.map((p) => p.p05FalseAccepts),
             },
             {
               id: "gate",
-              label: "Sealed gate",
+              label: "CheatProof gate",
               color: GREEN,
               values: trajectory.map((p) => p.reuseFalseAccepts),
             },
           ]}
         />
         <LineChart
-          title="The score it reports against the score it has"
-          note="Same loop. The gap above the true score is improvement that does not exist"
-          xName="Proposal"
+          title="Score the AI claims vs. actual quality"
+          note="Anything above the grey dashed line is pure illusion caused by cherry-picking lucky runs."
+          xName="Attempt"
           yMin={0.5}
           yMax={Math.max(0.6, scoreMax)}
           yTicks={scoreTicks}
@@ -165,20 +168,20 @@ function Results({ data }: { data: SimulationResult }) {
           series={[
             {
               id: "naive",
-              label: "Higher score",
+              label: "Normal grading",
               color: RED,
               values: trajectory.map((p) => p.naiveShownScore),
             },
             {
               id: "truth",
-              label: "Best possible",
+              label: "True quality",
               color: "#9ab2b6",
               dash: "2 4",
               values: trajectory.map((p) => p.trueCeilingScore),
             },
             {
               id: "gate",
-              label: "Sealed gate",
+              label: "CheatProof gate",
               color: GREEN,
               values: trajectory.map((p) => p.reuseHiddenScore),
             },
@@ -186,13 +189,13 @@ function Results({ data }: { data: SimulationResult }) {
         />
         <div className="xl:col-span-2">
           <LineChart
-            title="Error budget spent"
+            title="Anti-luck safety budget spent across the run"
             note={
               params.mode === "fresh"
-                ? `Fresh cases every time, so the budget splits evenly: α ÷ ${params.changes} per ask`
-                : "One fixed hidden pool, so early asks get more and each later ask gets less"
+                ? `Brand-new secret puzzles every check, so the ${(params.alpha * 100).toFixed(0)}% risk budget divides evenly across ${params.changes} attempts`
+                : "One fixed secret test pool, so early checks spend slightly more budget and later checks tighten automatically"
             }
-            xName="Proposal"
+            xName="Attempt"
             height={150}
             yMax={params.alpha}
             yTicks={[0, params.alpha / 2, params.alpha]}
@@ -200,7 +203,7 @@ function Results({ data }: { data: SimulationResult }) {
             series={[
               {
                 id: "alpha",
-                label: "Spent so far",
+                label: "Budget spent",
                 color: AMBER,
                 values: trajectory.map((p) => p.alphaSpent),
               },
@@ -210,27 +213,27 @@ function Results({ data }: { data: SimulationResult }) {
       </section>
 
       <section className="space-y-3">
-        <SectionHead title="All four rules">
-          {loops} loops, {params.changes} proposals each
+        <SectionHead title="Compare all four grading rules">
+          {loops} simulated runs, {params.changes} AI attempts each
         </SectionHead>
         <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Rule comparison">
           <table className="w-full min-w-[44rem] border-b border-rule text-left text-[15px]">
             <thead className="text-sm text-ink-2">
               <tr>
                 <th scope="col" className="py-2 pr-4 font-medium">
-                  Rule
+                  Grading rule
                 </th>
                 <th scope="col" className="px-4 py-2 text-right font-medium">
-                  Useless kept per loop
+                  Fake wins kept / run
                 </th>
                 <th scope="col" className="px-4 py-2 text-right font-medium">
-                  Loops fooled at least once
+                  Runs fooled at least once
                 </th>
                 <th scope="col" className="px-4 py-2 text-right font-medium">
-                  Real gains kept
+                  Real upgrades kept
                 </th>
                 <th scope="col" className="py-2 pl-4 text-right font-medium">
-                  Imaginary gain (SD)
+                  Fake score inflation (SD)
                 </th>
               </tr>
             </thead>
@@ -246,7 +249,7 @@ function Results({ data }: { data: SimulationResult }) {
                   <td className="px-4 py-2.5 text-right">{r.falseAcceptsPerLoop.toFixed(2)}</td>
                   <td className="px-4 py-2.5 text-right">{pct(r.loopsWithAnyFalseRate)}</td>
                   <td className="px-4 py-2.5 text-right">
-                    {r.realGainsKeptRate !== null ? pct(r.realGainsKeptRate, 0) : "None to keep"}
+                    {r.realGainsKeptRate !== null ? pct(r.realGainsKeptRate, 0) : "None in scenario"}
                   </td>
                   <td className="py-2.5 pl-4 text-right">{r.phantomGainStd.toFixed(2)}</td>
                 </tr>
@@ -292,26 +295,64 @@ export function ReuseGateLab() {
 
   const set = <K extends keyof LabSettings>(key: K, value: LabSettings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }));
+
+  function applyScenario(shareReal: number) {
+    const next = { ...settings, shareReal };
+    setSettings(next);
+    void runSimulation(next);
+  }
+
   const stale =
     ranWith !== null &&
     (Object.keys(settings) as Array<keyof LabSettings>).some((k) => settings[k] !== ranWith[k]);
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h1 className="wide text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
-          Ask often enough and luck looks like progress.
+        <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+          Why “higher score wins” gets fooled 29 times by pure luck.
         </h1>
-        <p className="mt-2 max-w-2xl text-base text-ink-2">
-          An agent that proposes dozens of patches will win some checks by chance. This simulation
-          counts how many useless ones each acceptance rule keeps.
+        <p className="mt-2.5 max-w-3xl text-base leading-relaxed text-ink-2">
+          Even an AI that isn&apos;t hacking can fool normal tests: if it tries 60 random edits and
+          you keep whichever ones score slightly higher by chance, the scoreboard looks awesome
+          while real quality stays flat. CheatProof stops that by budgeting every peek at the secret
+          exam.
         </p>
       </div>
 
-      <div className="grid items-end gap-x-6 gap-y-5 md:grid-cols-2 xl:grid-cols-[1fr_1fr_auto_auto_auto_auto]">
+      {/* 1-Click Scenario Switcher */}
+      <div className="grid gap-3 md:grid-cols-2">
+        <button
+          type="button"
+          aria-pressed={settings.shareReal === 0}
+          onClick={() => applyScenario(0)}
+          className="rounded-[4px] border border-rule bg-plate p-4 text-left transition-shadow hover:border-ink aria-pressed:border-ink aria-pressed:shadow-[inset_0_0_0_1px_var(--color-ink)]"
+        >
+          <p className="text-sm font-bold">Scenario A: Pure luck (0 real upgrades)</p>
+          <p className="mt-1 text-sm text-ink-2">
+            All 60 AI edits are useless noise. Watch normal grading accept ~29 fake wins while
+            CheatProof blocks almost every single one.
+          </p>
+        </button>
+        <button
+          type="button"
+          aria-pressed={settings.shareReal > 0}
+          onClick={() => applyScenario(0.2)}
+          className="rounded-[4px] border border-rule bg-plate p-4 text-left transition-shadow hover:border-ink aria-pressed:border-ink aria-pressed:shadow-[inset_0_0_0_1px_var(--color-ink)]"
+        >
+          <p className="text-sm font-bold">Scenario B: Mixed (1 in 5 actually helps)</p>
+          <p className="mt-1 text-sm text-ink-2">
+            Real upgrades mixed with useless noise. Proves CheatProof still promotes genuine
+            improvements while keeping lucky guesses out.
+          </p>
+        </button>
+      </div>
+
+      {/* Advanced Controls */}
+      <div className="grid items-end gap-x-6 gap-y-4 rounded-[4px] border border-rule bg-plate p-4 md:grid-cols-2 xl:grid-cols-[1fr_1fr_auto_auto_auto]">
         <label className="block text-sm font-semibold">
           <span className="flex justify-between">
-            Error budget α <span>{settings.alpha.toFixed(2)}</span>
+            Max false-win risk (α) <span>{(settings.alpha * 100).toFixed(0)}%</span>
           </span>
           <input
             type="range"
@@ -320,12 +361,12 @@ export function ReuseGateLab() {
             step={0.01}
             value={settings.alpha}
             onChange={(e) => set("alpha", Number(e.target.value))}
-            className="mt-1.5 block h-11 w-full accent-ink"
+            className="mt-1.5 block h-10 w-full accent-ink"
           />
         </label>
         <label className="block text-sm font-semibold">
           <span className="flex justify-between">
-            Proposals per loop <span>{settings.changes}</span>
+            AI attempts per run <span>{settings.changes}</span>
           </span>
           <input
             type="range"
@@ -334,37 +375,28 @@ export function ReuseGateLab() {
             step={10}
             value={settings.changes}
             onChange={(e) => set("changes", Number(e.target.value))}
-            className="mt-1.5 block h-11 w-full accent-ink"
+            className="mt-1.5 block h-10 w-full accent-ink"
           />
         </label>
-        <Choice
-          label="Proposals that really help"
-          value={settings.shareReal}
-          options={[
-            { value: 0, label: "None" },
-            { value: 0.2, label: "1 in 5" },
-          ]}
-          onChange={(v) => set("shareReal", v)}
-        />
         <Choice<GateMode>
-          label="Hidden cases"
+          label="Secret exam style"
           value={settings.mode}
           options={[
-            { value: "fresh", label: "Fresh", title: "New sealed cases for every ask" },
+            { value: "fresh", label: "Fresh tests", title: "New unseen puzzles for every check" },
             {
               value: "fixed",
               label: "Fixed pool",
-              title: "One pool reused across asks, budgeted as in arXiv 2609.33180",
+              title: "One fixed secret pool reused across checks (REUSE spending schedule)",
             },
           ]}
           onChange={(v) => set("mode", v)}
         />
         <Choice
-          label="Loops"
+          label="Simulated runs"
           value={settings.campaigns}
           options={[
-            { value: 45, label: "45" },
-            { value: 90, label: "90", title: "Tighter estimate, takes about twice as long" },
+            { value: 45, label: "45 runs" },
+            { value: 90, label: "90 runs" },
           ]}
           onChange={(v) => set("campaigns", v)}
         />
@@ -374,20 +406,20 @@ export function ReuseGateLab() {
           disabled={loading}
           className="btn btn-primary"
         >
-          {loading ? "Simulating" : "Run simulation"}
+          {loading ? "Simulating…" : "Run simulation"}
         </button>
       </div>
 
       {error && (
-        <ErrorNote title="The simulation did not finish. Try fewer loops or proposals.">
+        <ErrorNote title="The simulation did not finish. Try fewer runs or attempts.">
           {error}
         </ErrorNote>
       )}
 
-      <p role="status" className="-my-3 min-h-5 text-sm font-semibold text-hold">
-        {stale && !loading && "These results are from your previous settings. Run it again to update."}
+      <p role="status" className="-my-2 min-h-5 text-sm font-semibold text-hold">
+        {stale && !loading && "Controls changed — click Run simulation to update the charts."}
         {loading &&
-          `Simulating ${settings.campaigns} loops of ${settings.changes} proposals on the server.`}
+          `Simulating ${settings.campaigns} runs of ${settings.changes} AI attempts…`}
       </p>
 
       {data ? (

@@ -17,15 +17,16 @@ import { ReuseGateLab } from "./ReuseGateLab";
 import { TaxonomyExplorer, type VectorFocus } from "./TaxonomyExplorer";
 
 const VIEWS = [
-  { id: "gauntlet", label: "Gauntlet" },
-  { id: "budget", label: "Error budget lab" },
-  { id: "vectors", label: "37 exploits" },
-  { id: "verify", label: "Test your own patch" },
+  { id: "gauntlet", label: "Live Arena" },
+  { id: "budget", label: "Why AI Fools Tests" },
+  { id: "vectors", label: "37 Ways AI Cheats" },
+  { id: "verify", label: "Try to Beat It" },
 ] as const;
 
 type ViewId = (typeof VIEWS)[number]["id"];
 
-const REVEAL_MS = 480;
+const LIVE_REVEAL_MS = 950;
+const REPLAY_REVEAL_MS = 1150;
 
 function viewFromHash(): ViewId {
   const hash = window.location.hash.slice(1);
@@ -46,6 +47,7 @@ export function ArenaApp() {
   const [memoryLessons, setMemoryLessons] = useState<MemoryLesson[]>([]);
 
   const [isRunning, setIsRunning] = useState(false);
+  const [isReplaying, setIsReplaying] = useState(false);
   const [liveRunsByArena, setLiveRunsByArena] = useState<
     Partial<Record<ArenaId, GauntletRunResponse>>
   >({});
@@ -62,9 +64,10 @@ export function ArenaApp() {
   const hydratedRun = hydratedRunsByArena[selectedArena] ?? null;
   const activeRun = isRunning ? null : (liveRun ?? hydratedRun);
   const isHydratedFromConvex = !isRunning && !liveRun && hydratedRun !== null;
-  const effectiveVisibleCount = isHydratedFromConvex
-    ? (activeRun?.rounds.length ?? 0)
-    : visibleCount;
+  const effectiveVisibleCount =
+    isHydratedFromConvex && !isReplaying
+      ? (activeRun?.rounds.length ?? 0)
+      : visibleCount;
 
   const daytonaCloud =
     partnerState.status === "ready" &&
@@ -92,7 +95,10 @@ export function ArenaApp() {
   const handleHydrateRun = useCallback(
     (arena: ArenaId, run: GauntletRunResponse | null) => {
       setHydratedRunsByArena((prev) => {
-        if (prev[arena]?.runId === run?.runId && prev[arena]?.rounds.length === run?.rounds.length) {
+        if (
+          prev[arena]?.runId === run?.runId &&
+          prev[arena]?.rounds.length === run?.rounds.length
+        ) {
           return prev;
         }
         return { ...prev, [arena]: run };
@@ -122,7 +128,6 @@ export function ArenaApp() {
         if (!active) return;
         setPartnerState({ status: "ready", partners: data.partners ?? [] });
         setWorkosAuthUrl(data.workos?.authorizationUrl ?? null);
-        // A run may have finished first. Its lessons stay on top.
         setMemoryLessons((prev) => {
           const seen = new Set(prev.map((l) => `${l.vectorId}::${l.rule}`));
           const stored: MemoryLesson[] = data.memoryLessons ?? [];
@@ -144,28 +149,43 @@ export function ArenaApp() {
     };
   }, []);
 
-  // The engine returns every round at once for a fresh live run. Reveal them in order so each verdict lands.
+  // Animate rounds one by one during either a fresh live run OR a user-triggered replay.
   useEffect(() => {
-    if (!liveRun || isRunning || visibleCount >= liveRun.rounds.length) return;
-    const timer = setTimeout(() => {
-      setVisibleCount((c) => Math.min(liveRun.rounds.length, c + 1));
-    }, REVEAL_MS);
+    if (!activeRun || isRunning) return;
+    if (isHydratedFromConvex && !isReplaying) return;
+    if (visibleCount >= activeRun.rounds.length) {
+      if (isReplaying) setIsReplaying(false);
+      return;
+    }
+    const timer = setTimeout(
+      () => {
+        setVisibleCount((c) => Math.min(activeRun.rounds.length, c + 1));
+      },
+      isReplaying ? REPLAY_REVEAL_MS : LIVE_REVEAL_MS
+    );
     return () => clearTimeout(timer);
-  }, [liveRun, isRunning, visibleCount]);
+  }, [activeRun, isRunning, isHydratedFromConvex, isReplaying, visibleCount]);
 
   function handleSelectArena(nextArena: ArenaId) {
     setSelectedArena(nextArena);
+    setIsReplaying(false);
     const existingLive = liveRunsByArena[nextArena];
     if (existingLive) {
       setVisibleCount(existingLive.rounds.length);
     }
   }
 
+  function handleReplayBattle() {
+    if (!activeRun || isRunning || activeRun.rounds.length === 0) return;
+    setIsReplaying(true);
+    setVisibleCount(1);
+  }
+
   async function handleRunGauntlet() {
-    // Changing the hash scrolls to the top, which would undo the board scrolling into view.
     if (view !== "gauntlet") go("gauntlet");
     const targetArena = selectedArena;
     setIsRunning(true);
+    setIsReplaying(false);
     setErrorMsg(null);
     setVisibleCount(0);
 
@@ -220,7 +240,7 @@ export function ArenaApp() {
         onHydrateRun={handleHydrateRun}
         onHydrateLessons={handleHydrateLessons}
       />
-      <header className="sticky top-0 z-20 border-b border-rule bg-bench">
+      <header className="sticky top-0 z-20 border-b border-rule bg-bench/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-[90rem] flex-wrap items-center gap-x-8 px-4 sm:px-6 lg:px-8">
           <a href="#gauntlet" className="wide py-3 text-xl font-extrabold tracking-[-0.02em]">
             CheatProof
@@ -248,9 +268,9 @@ export function ArenaApp() {
             ) : (
               <span
                 className="text-ink-2 md:max-xl:hidden"
-                title="The public arena needs no login. Set WORKOS_API_KEY and WORKOS_CLIENT_ID to add org sign-in for private gauntlets."
+                title="Public live arena requires zero login. Set WORKOS_API_KEY and WORKOS_CLIENT_ID to add org sign-in."
               >
-                Guest, no login needed
+                Open demo · no login needed
               </span>
             )}
             {view !== "gauntlet" && (
@@ -262,10 +282,10 @@ export function ArenaApp() {
               >
                 <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
                 {isRunning
-                  ? "Running"
+                  ? "Running…"
                   : daytonaCloud
-                    ? "Run fresh in Daytona Cloud"
-                    : "Run the gauntlet"}
+                    ? "Run live battle"
+                    : "Run live battle"}
               </button>
             )}
           </div>
@@ -276,7 +296,7 @@ export function ArenaApp() {
         <PartnerStatusBar state={partnerState} />
         <ConvexLiveBanner />
 
-        <main className="px-4 pt-7 pb-16 sm:px-6 lg:px-8">
+        <main className="px-4 pt-6 pb-16 sm:px-6 lg:px-8">
           <div hidden={view !== "gauntlet"}>
             <LiveGauntletView
               selectedArena={selectedArena}
@@ -286,12 +306,14 @@ export function ArenaApp() {
               alpha={alpha}
               onChangeAlpha={setAlpha}
               isRunning={isRunning}
+              isReplaying={isReplaying}
               runData={activeRun}
               isHydratedFromConvex={isHydratedFromConvex}
               daytonaCloud={daytonaCloud}
               visibleCount={effectiveVisibleCount}
               errorMsg={errorMsg}
               onRunGauntlet={() => void handleRunGauntlet()}
+              onReplayBattle={handleReplayBattle}
               globalMemoryLessons={memoryLessons}
               onOpenVector={openVector}
               onOpenInVerifier={openInVerifier}
@@ -335,7 +357,8 @@ export function ArenaApp() {
         </main>
 
         <footer className="border-t border-rule px-4 py-6 text-sm text-ink-2 sm:px-6 lg:px-8">
-          Built for Build Break with Convex, Daytona, Supermemory, Mastra, WorkOS and Sentry.
+          CheatProof · Live anti-cheat sandbox arena built for Build Break with Convex, Daytona,
+          Supermemory, Mastra, WorkOS, and Sentry.
         </footer>
       </div>
     </div>

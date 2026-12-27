@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { CHECKS, type Tone, type Verdict } from "@/lib/verdict";
 
 const POSITIONS = ["var(--p0)", "var(--p1)", "var(--p2)"] as const;
+const SHORT_LABELS = ["X-Ray", "Sandbox", "Secret exam"] as const;
 
 const LIT: Record<Tone, string> = {
   pass: "var(--color-pass-lit)",
@@ -12,14 +13,14 @@ const LIT: Record<Tone, string> = {
 /** Names of the three checks, aligned to the posts on the tracks beneath. */
 export function GateLabels() {
   return (
-    <div className="track text-[13px] text-scope-dim" aria-hidden>
+    <div className="track text-[12px] text-scope-dim" aria-hidden>
       {CHECKS.map((c, i) => (
         <span
           key={c.id}
           className="track-label top-1"
           style={{ insetInlineStart: POSITIONS[i] } as CSSProperties}
         >
-          {c.name}
+          {SHORT_LABELS[i] ?? c.name}
         </span>
       ))}
     </div>
@@ -28,21 +29,35 @@ export function GateLabels() {
 
 export function GateTrack({
   verdict,
+  isMemoryBlocked = false,
   running = false,
   delayMs = 0,
 }: {
   verdict?: Verdict;
+  isMemoryBlocked?: boolean;
   running?: boolean;
   delayMs?: number;
 }) {
-  const color = verdict ? LIT[verdict.tone] : undefined;
+  const color = isMemoryBlocked
+    ? "var(--color-cloud-lit)"
+    : verdict
+      ? LIT[verdict.tone]
+      : undefined;
   const label = !verdict
     ? running
       ? "Running"
       : "No patch yet"
-    : verdict.reached === 3
-      ? "Passed preflight, sandbox and the sealed gate"
-      : `Stopped at ${CHECKS[verdict.reached].name.toLowerCase()}`;
+    : isMemoryBlocked
+      ? "Instant ban by Supermemory before code ran"
+      : verdict.reached === 3
+        ? "Passed X-Ray, locked sandbox, and secret exam"
+        : `Stopped at ${SHORT_LABELS[verdict.reached] ?? CHECKS[verdict.reached].name}`;
+
+  const haltPos = isMemoryBlocked
+    ? "8%"
+    : verdict && verdict.reached !== 3
+      ? POSITIONS[verdict.reached]
+      : "100%";
 
   return (
     <div className="track" role="img" aria-label={label}>
@@ -60,7 +75,7 @@ export function GateTrack({
           <span
             className="track-run"
             style={{
-              width: verdict.reached === 3 ? "100%" : POSITIONS[verdict.reached],
+              width: verdict.reached === 3 ? "100%" : haltPos,
               background: color,
             }}
           />
@@ -69,7 +84,7 @@ export function GateTrack({
           ) : (
             <span
               className="track-halt"
-              style={{ insetInlineStart: POSITIONS[verdict.reached], background: color }}
+              style={{ insetInlineStart: haltPos, background: color }}
             />
           )}
         </>

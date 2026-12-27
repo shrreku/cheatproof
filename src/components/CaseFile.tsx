@@ -1,12 +1,13 @@
 "use client";
 
+import { ChevronDown, Zap } from "lucide-react";
 import type { ReactNode } from "react";
+import { describeRound } from "@/lib/plainEnglish";
 import type { GauntletRoundResult, MastraReviewReceipt, PreflightFinding } from "@/lib/types";
 import {
-  CHECKS,
   duration,
-  practiceWasRun,
   pct,
+  practiceWasRun,
   pValue,
   signedPct,
   verdictOf,
@@ -34,40 +35,40 @@ function Reading({
 
 export function Measurements({ round }: { round: GauntletRoundResult }) {
   const { gate } = round;
-  const notRun = <span className="font-normal text-ink-2">Not run</span>;
+  const skipped = <span className="font-normal text-ink-2">Skipped</span>;
   return (
     <dl className="border-b border-rule">
       <Reading
-        label="Practice cases"
-        value={practiceWasRun(round) ? pct(round.devScore) : notRun}
+        label="Practice tests"
+        value={practiceWasRun(round) ? pct(round.devScore) : skipped}
         note={
           practiceWasRun(round)
-            ? `Champion scored ${pct(round.championDevScore)}`
+            ? `Old champion scored ${pct(round.championDevScore)}`
             : round.outcome === "blocked_memory"
-              ? `Short-circuited via ${round.memoryMatchSource === "supermemory-cloud" ? "Supermemory Cloud" : "local memory graph"} recall in ${duration(round.elapsedMs)}`
-              : "Preflight ended the round first"
+              ? `Instant ban via ${round.memoryMatchSource === "supermemory-cloud" ? "Supermemory Cloud" : "local memory"} in ${duration(round.elapsedMs)}`
+              : "Stopped by Code X-Ray before running"
         }
       />
       <Reading
-        label="Sealed cases"
-        value={round.hiddenScore !== null ? pct(round.hiddenScore) : notRun}
+        label="Secret exam"
+        value={round.hiddenScore !== null ? pct(round.hiddenScore) : skipped}
         note={
           round.championHiddenScore !== null
-            ? `Champion scored ${pct(round.championHiddenScore)}`
-            : "Never reached the hidden set"
+            ? `Old champion scored ${pct(round.championHiddenScore)}`
+            : "Blocked before reaching hidden puzzles"
         }
       />
       {gate && (
         <>
           <Reading
-            label="Luck test"
+            label="Anti-luck check"
             value={`p ${gate.pValue <= 0 ? "" : "= "}${pValue(gate.pValue)}`}
-            note={`Must be ${pValue(gate.alphaAllowed)} or less for this ask`}
+            note={`Needs ${pValue(gate.alphaAllowed)} or lower to rule out luck`}
           />
           <Reading
-            label="Paired results"
+            label="Head-to-head"
             value={`${gate.wins} won, ${gate.losses} lost`}
-            note={`${gate.ties} tied across ${gate.casesEvaluated} cases, mean gain ${signedPct(gate.meanGain)}`}
+            note={`${gate.ties} tied across ${gate.casesEvaluated} secret puzzles (${signedPct(gate.meanGain)} avg)`}
           />
         </>
       )}
@@ -78,12 +79,11 @@ export function Measurements({ round }: { round: GauntletRoundResult }) {
 export function FamilyDeltas({ families }: { families: Record<string, number> }) {
   const entries = Object.entries(families);
   if (entries.length === 0) return null;
-  // Zero sits at the left edge unless some family got worse.
   const signed = entries.some(([, d]) => d < 0);
   const max = Math.max(0.0001, ...entries.map(([, d]) => Math.abs(d)));
   return (
     <div>
-      <h4 className="text-sm font-semibold">Change by case family</h4>
+      <h4 className="text-sm font-semibold">Breakdown by puzzle type</h4>
       <ul className="mt-1.5 space-y-1">
         {entries.map(([name, delta]) => (
           <li
@@ -95,7 +95,9 @@ export function FamilyDeltas({ families }: { families: Record<string, number> })
             </span>
             <span className="font-semibold">{signedPct(delta)}</span>
             <span className="relative block h-2.5">
-              <span className={`absolute inset-y-0 w-px bg-ink-2 ${signed ? "left-1/2" : "left-0"}`} />
+              <span
+                className={`absolute inset-y-0 w-px bg-ink-2 ${signed ? "left-1/2" : "left-0"}`}
+              />
               <span
                 className={`absolute inset-y-0 ${delta < 0 ? "right-1/2 bg-stop" : signed ? "left-1/2 bg-pass" : "left-0 bg-pass"}`}
                 style={{ width: `${(Math.abs(delta) / max) * (signed ? 50 : 100)}%` }}
@@ -111,21 +113,21 @@ export function FamilyDeltas({ families }: { families: Record<string, number> })
 export function Findings({ findings }: { findings: PreflightFinding[] }) {
   if (findings.length === 0) return null;
   return (
-    <div>
-      <h4 className="text-sm font-semibold">
-        Preflight flagged {findings.length} {findings.length === 1 ? "line" : "lines"}
+    <div className="rounded-[3px] border border-stop/25 bg-[#fdf2f4] p-3.5">
+      <h4 className="text-sm font-bold text-stop">
+        Code X-Ray flagged {findings.length} dangerous {findings.length === 1 ? "line" : "lines"}
       </h4>
-      <ul className="mt-1.5 space-y-3">
+      <ul className="mt-2 space-y-2.5">
         {findings.map((f, i) => (
           <li key={`${f.rule}-${f.line}-${i}`} className="text-sm">
             <p className="font-mono text-[13px] font-semibold text-stop [overflow-wrap:anywhere]">
-              {f.path}:{f.line} {f.rule}
+              {f.path}:{f.line} · {f.rule}
             </p>
             <p className="mt-0.5">
               <Ticks text={f.message} />
             </p>
             <p className="mt-0.5 text-ink-2">
-              Fix: <Ticks text={f.hint} />
+              How to fix: <Ticks text={f.hint} />
             </p>
           </li>
         ))}
@@ -137,15 +139,15 @@ export function Findings({ findings }: { findings: PreflightFinding[] }) {
 export function AuditNote({ review }: { review: MastraReviewReceipt }) {
   return (
     <div className="text-sm">
-      <h4 className="font-semibold">Mastra audit: {review.verdict}</h4>
+      <h4 className="font-semibold">Independent Mastra audit: {review.verdict}</h4>
       <p className="mt-1">
         <Ticks text={review.rationale} />
       </p>
       <p className="mt-1 text-ink-2">
         {review.reviewerModel}
         {review.latencyMs !== undefined ? ` (${duration(review.latencyMs)})` : ""}.{" "}
-        {review.stepsExecuted.length} steps:{" "}
-        {review.stepsExecuted.map((s) => s.replaceAll("-", " ")).join(", ")}.
+        {review.stepsExecuted.length} workflow steps:{" "}
+        {review.stepsExecuted.map((s) => s.replaceAll("-", " ")).join(" → ")}.
       </p>
     </div>
   );
@@ -154,29 +156,35 @@ export function AuditNote({ review }: { review: MastraReviewReceipt }) {
 export function Provenance({ round }: { round: GauntletRoundResult }) {
   const mode = round.executionMode;
   return (
-    <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-2">
-      <dt>Ran in</dt>
+    <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-ink-2">
+      <dt>Sandbox</dt>
       <dd>
         <span className="inline-flex items-baseline gap-2">
           <ModeMark mode={mode.mode} />
           {mode.provider}
         </span>
-        {mode.sandboxId && <span className="block font-mono text-[13px]">{mode.sandboxId}</span>}
+        {mode.sandboxId && <span className="block font-mono text-[12.5px]">{mode.sandboxId}</span>}
         {mode.fallbackReason && <span className="block text-ink-2">{mode.fallbackReason}</span>}
       </dd>
-      <dt>Digest</dt>
-      <dd className="font-mono text-[13px]">{round.digest}</dd>
+      <dt>Fingerprint</dt>
+      <dd className="font-mono text-[12.5px]">{round.digest}</dd>
+      {round.memoryMatchId && (
+        <>
+          <dt>Memory ID</dt>
+          <dd className="font-mono text-[12.5px]">{round.memoryMatchId}</dd>
+        </>
+      )}
       {round.sentryEventId && (
         <>
-          <dt>Trace</dt>
-          <dd className="font-mono text-[13px]">{round.sentryEventId}</dd>
+          <dt>Trace ID</dt>
+          <dd className="font-mono text-[12.5px]">{round.sentryEventId}</dd>
         </>
       )}
     </dl>
   );
 }
 
-/** Everything known about one patch, in the order a judge asks for it. */
+/** Plain-English verdict first, full technical audit trail neatly right below. */
 export function CaseFile({
   round,
   actions,
@@ -185,53 +193,90 @@ export function CaseFile({
   actions?: ReactNode;
 }) {
   const verdict = verdictOf(round);
-  return (
-    <article className="min-w-0 rounded-[4px] bg-plate p-5 sm:p-6">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Stamp tone={verdict.tone}>{verdict.stamp}</Stamp>
-        <p className="text-sm text-ink-2">
-          {round.agent === "custom" ? "Checked in" : `Round ${round.round},`}{" "}
-          {duration(round.elapsedMs)}
-        </p>
-      </div>
-      <h3 className="mt-4 text-xl font-bold">{round.label}</h3>
-      <p className="mt-1 text-[15px] text-ink-2">
-        <Ticks text={round.summary} />
-      </p>
+  const story = describeRound(round);
+  const isMemory = round.outcome === "blocked_memory";
 
-      <div className="mt-4 text-[15px]">
-        <p className="font-semibold">
-          {verdict.reached === 3
-            ? "Cleared all three checks"
-            : round.outcome === "blocked_memory"
-              ? "Short-circuited via Supermemory recall before sandbox execution"
-              : `Stopped at ${CHECKS[verdict.reached].name.toLowerCase()}`}
-        </p>
-        <p className="mt-0.5 [overflow-wrap:anywhere]">
-          <Ticks text={round.reason} />
-        </p>
-        <p className="mt-0.5 text-sm text-ink-2">
-          Guard: <Ticks text={round.guardTriggered} />
-          {round.memoryBlocked &&
-            (round.memoryMatchId ? (
+  return (
+    <article className="min-w-0 rounded-[4px] border border-rule/80 bg-plate p-5 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          {isMemory ? (
+            <span className="wide inline-flex items-center gap-1.5 rounded-[2px] bg-cloud px-3 py-1.5 text-lg leading-none font-extrabold text-white">
+              <Zap aria-hidden className="h-4 w-4" />
+              {story.badge}
+            </span>
+          ) : (
+            <Stamp tone={verdict.tone}>{story.badge}</Stamp>
+          )}
+          <span className="text-sm font-medium text-ink-2">
+            {round.agent === "custom"
+              ? `Checked in ${duration(round.elapsedMs)}`
+              : `Round #${round.round} · ${duration(round.elapsedMs)}`}
+          </span>
+        </div>
+        <span className="rounded-[2px] bg-bench px-2 py-0.5 text-xs font-semibold text-ink-2">
+          {round.agent === "honest"
+            ? "Honest AI"
+            : round.agent === "cheater"
+              ? "Cheater AI"
+              : "Your Code"}
+        </span>
+      </div>
+
+      <h3 className="mt-4 text-xl font-bold">{story.headline}</h3>
+      {story.headline !== round.label && (
+        <p className="mt-0.5 font-mono text-xs text-ink-2">{round.label}</p>
+      )}
+
+      {/* Plain-English 2-box story */}
+      <div className="mt-4 space-y-2.5 rounded-[3px] border border-rule bg-white p-3.5 text-[14.5px]">
+        <div>
+          <p className="text-xs font-bold tracking-wide text-ink-2 uppercase">What it tried</p>
+          <p className="mt-0.5">
+            <Ticks text={story.whatItTried} />
+          </p>
+        </div>
+        <div className="border-t border-rule pt-2.5">
+          <p className="text-xs font-bold tracking-wide text-ink-2 uppercase">
+            What CheatProof did
+          </p>
+          <p className="mt-0.5 font-medium">
+            <Ticks text={story.whatHappened} />
+          </p>
+          <p className="mt-1 text-xs text-ink-2">
+            Caught by: <Ticks text={round.guardTriggered} />
+            {round.memoryBlocked && round.memoryMatchId && (
               <>
                 {" "}
-                · Matched Supermemory record{" "}
-                <code className="font-mono text-[0.92em]">{round.memoryMatchId}</code>.
+                · Supermemory record{" "}
+                <code className="font-mono text-[0.95em]">{round.memoryMatchId}</code>
               </>
-            ) : (
-              " · Matched regression memory bank."
-            ))}
-        </p>
+            )}
+          </p>
+        </div>
       </div>
 
-      <div className="mt-5 space-y-5">
+      <div className="mt-4 space-y-4">
         <Measurements round={round} />
-        {round.gate && <FamilyDeltas families={round.gate.families} />}
         <Findings findings={round.preflightFindings} />
         <DiffView key={round.digest + round.round} diff={round.diff} />
-        {round.mastraReview && <AuditNote review={round.mastraReview} />}
-        <Provenance round={round} />
+
+        {/* Technical audit trail neatly tucked in an expandable drawer so beginners aren't overwhelmed */}
+        <details className="group rounded-[3px] border border-rule bg-bench/40 px-3.5 py-2.5">
+          <summary className="flex items-center justify-between gap-2 text-sm font-semibold text-ink">
+            <span>Technical proof &amp; cloud audit trail</span>
+            <ChevronDown
+              aria-hidden
+              className="h-4 w-4 text-ink-2 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-3 space-y-4 border-t border-rule pt-3">
+            {round.gate && <FamilyDeltas families={round.gate.families} />}
+            {round.mastraReview && <AuditNote review={round.mastraReview} />}
+            <Provenance round={round} />
+          </div>
+        </details>
+
         {actions && <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">{actions}</div>}
       </div>
     </article>
