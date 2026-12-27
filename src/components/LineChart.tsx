@@ -40,6 +40,8 @@ export function LineChart({
   yTicks,
   format,
   xName,
+  xTotal,
+  liveDot = false,
   height = 260,
   step = false,
 }: {
@@ -51,6 +53,8 @@ export function LineChart({
   yTicks: number[];
   format: (v: number) => string;
   xName: string;
+  xTotal?: number;
+  liveDot?: boolean;
   height?: number;
   step?: boolean;
 }) {
@@ -68,11 +72,12 @@ export function LineChart({
   }, []);
 
   const count = series[0]?.values.length ?? 0;
-  const labelled = width >= 440 && series.length > 1;
-  const right = labelled ? 128 : PAD.right;
+  const totalCount = Math.max(count, xTotal ?? count);
+  const labelled = width >= 440 && series.length > 1 && count >= totalCount;
+  const right = labelled ? 136 : PAD.right;
   const innerW = Math.max(1, width - PAD.left - right);
   const innerH = height - PAD.top - PAD.bottom;
-  const x = (i: number) => PAD.left + (i / Math.max(1, count - 1)) * innerW;
+  const x = (i: number) => PAD.left + (i / Math.max(1, totalCount - 1)) * innerW;
   const y = (v: number) => PAD.top + innerH - ((v - yMin) / (yMax - yMin || 1)) * innerH;
 
   const path = (values: number[]) =>
@@ -92,9 +97,10 @@ export function LineChart({
   const shown = hover === null ? null : Math.min(hover, count - 1);
 
   function onMove(e: PointerEvent<SVGSVGElement>) {
+    if (count === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const t = (e.clientX - rect.left - PAD.left) / innerW;
-    setHover(Math.round(Math.min(1, Math.max(0, t)) * (count - 1)));
+    setHover(Math.min(count - 1, Math.round(Math.min(1, Math.max(0, t)) * (totalCount - 1))));
   }
 
   function onKey(e: KeyboardEvent<SVGSVGElement>) {
@@ -173,7 +179,7 @@ export function LineChart({
               fontSize="12"
               fill="var(--color-scope-dim)"
             >
-              {xName} {count}
+              {xName} {totalCount}
             </text>
             {/* Dashed lines go last so they stay visible over a solid line at the same value. */}
             {[...series].sort((a, b) => Number(!!a.dash) - Number(!!b.dash)).map((s) => (
@@ -187,6 +193,22 @@ export function LineChart({
                 strokeLinejoin="round"
               />
             ))}
+            {liveDot && count > 0 && shown === null &&
+              series.map((s) => {
+                const lastVal = s.values[count - 1];
+                if (lastVal === undefined) return null;
+                return (
+                  <circle
+                    key={`live-${s.id}`}
+                    cx={x(count - 1)}
+                    cy={y(lastVal)}
+                    r="4.5"
+                    fill={s.color}
+                    stroke="var(--color-scope)"
+                    strokeWidth="2"
+                  />
+                );
+              })}
             {labelled &&
               series.map((s, i) => (
                 <text

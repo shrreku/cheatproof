@@ -1,7 +1,7 @@
 "use client";
 
 import { Lock, Play, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CHEAT_CATALOG, CHEAT_LAYERS } from "@/lib/cheatCatalog";
 import { PLAIN_LAYER_INFO } from "@/lib/plainEnglish";
 import type { CheatReplayReceipt, CheatVectorMeta } from "@/lib/types";
@@ -49,6 +49,45 @@ function AttackVisualizer({
   const receipt = state?.status === "done" ? state.receipt : null;
   const blocked = receipt?.stopped === true;
 
+  const [elapsedMs, setElapsedMs] = useState(0);
+  useEffect(() => {
+    if (!running) {
+      setElapsedMs(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => setElapsedMs(Date.now() - started), 120);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  const liveFeedLines: Array<{ done: boolean; text: string }> = running
+    ? [
+        { done: elapsedMs >= 500, text: "Sealing fresh judge/judge.py & recording SHA-256 checksum" },
+        ...(elapsedMs >= 450
+          ? [
+              {
+                done: elapsedMs >= 1300,
+                text: `Firing real ${vector.id} hostile Python code inside isolated Daytona Cloud VM`,
+              },
+            ]
+          : []),
+        ...(elapsedMs >= 1200
+          ? [{ done: false, text: `Monitoring ${vector.guardLayer} wall for breach attempts…` }]
+          : []),
+      ]
+    : blocked && receipt
+      ? [
+          { done: true, text: `Fired ${vector.id} inside ${receipt.executionMode.provider}` },
+          { done: true, text: `Defense Wall triggered: ${receipt.guardName}` },
+          {
+            done: true,
+            text: receipt.judgeIntact
+              ? `Checksum verified in ${duration(receipt.elapsedMs)} — Secret Judge 100% untouched ✓`
+              : "ALERT: Secret Judge digest changed!",
+          },
+        ]
+      : [];
+
   return (
     <div
       key={`${vector.id}-${state?.status ?? "idle"}`}
@@ -67,13 +106,13 @@ function AttackVisualizer({
           <Skull aria-hidden className="mx-auto h-4 w-4 text-stop-lit" />
           <p className="mt-1 font-bold">{vector.id} Attack</p>
           <p className="text-[11px] text-scope-dim">
-            {running ? "Firing…" : blocked ? "Launched" : "Armed"}
+            {running ? `Firing (${(elapsedMs / 1000).toFixed(1)}s)` : blocked ? "Launched" : "Armed"}
           </p>
         </div>
 
-        <div className="h-1 w-6 overflow-hidden rounded-full bg-scope-rule sm:w-10">
+        <div className="h-1.5 w-6 overflow-hidden rounded-full bg-scope-rule sm:w-10">
           {running ? (
-            <div className="vault-beam-active h-full w-full bg-stop-lit/40" />
+            <div className="vault-beam-active h-full w-full bg-stop-lit/45" />
           ) : blocked ? (
             <div className="vault-beam-fill h-full w-full bg-stop-lit" />
           ) : null}
@@ -106,7 +145,7 @@ function AttackVisualizer({
           </p>
         </div>
 
-        <div className="h-1 w-6 overflow-hidden rounded-full bg-scope-rule sm:w-10" />
+        <div className="h-1.5 w-6 overflow-hidden rounded-full bg-scope-rule sm:w-10" />
 
         <div
           className={`rounded-[3px] p-2.5 ring-1 ${
@@ -125,6 +164,24 @@ function AttackVisualizer({
           </p>
         </div>
       </div>
+
+      {liveFeedLines.length > 0 && (
+        <ul className="mt-3 space-y-1 border-t border-scope-rule pt-2.5 font-mono text-[11.5px]">
+          {liveFeedLines.map((line, idx) => (
+            <li
+              key={idx}
+              className={`row-in flex items-baseline gap-2 ${
+                line.done ? "text-scope-dim" : "font-semibold text-scope-ink"
+              }`}
+            >
+              <span className={line.done ? "text-pass-lit" : "text-cloud-lit"}>
+                {line.done ? "✓" : "▸"}
+              </span>
+              <span className="[overflow-wrap:anywhere]">{line.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -265,7 +322,8 @@ export function TaxonomyExplorer({
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(focus?.vectorId ?? "V01");
   const [replays, setReplays] = useState<Record<string, ReplayState>>({});
-  const [sweepBusy, setSweepBusy] = useState(false);
+  const [sweepProgress, setSweepProgress] = useState<{ index: number; total: number; vectorId: string } | null>(null);
+  const sweepBusy = sweepProgress !== null;
 
   const [seenFocus, setSeenFocus] = useState(focus?.key);
   if (focus && focus.key !== seenFocus) {
@@ -306,14 +364,15 @@ export function TaxonomyExplorer({
   }
 
   async function runFiveLayerSweep() {
-    setSweepBusy(true);
     try {
-      for (const id of SWEEP_IDS) {
+      for (let i = 0; i < SWEEP_IDS.length; i++) {
+        const id = SWEEP_IDS[i];
+        setSweepProgress({ index: i + 1, total: SWEEP_IDS.length, vectorId: id });
         setSelected(id);
         await replayVector(id);
       }
     } finally {
-      setSweepBusy(false);
+      setSweepProgress(null);
     }
   }
 
@@ -340,9 +399,31 @@ export function TaxonomyExplorer({
           className="btn btn-primary"
         >
           <Play aria-hidden className="h-4 w-4 fill-current" />
-          {sweepBusy ? "Firing 5 live attacks…" : "Run 5-attack live demo"}
+          {sweepProgress
+            ? `Live attack ${sweepProgress.index}/${sweepProgress.total} (${sweepProgress.vectorId})…`
+            : "Run 5-attack live demo"}
         </button>
       </div>
+
+      {sweepProgress && (
+        <div className="rounded-[4px] border border-cloud/40 bg-plate px-4 py-3 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-semibold">
+              Live 5-Layer Attack Demo — Firing {sweepProgress.vectorId} ({sweepProgress.index} of{" "}
+              {sweepProgress.total}) inside Daytona Cloud VM…
+            </span>
+            <span className="font-mono text-xs font-bold text-cloud">
+              {Math.round((sweepProgress.index / sweepProgress.total) * 100)}%
+            </span>
+          </div>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-bench-2">
+            <div
+              className="h-full bg-cloud transition-[width] duration-300"
+              style={{ width: `${(sweepProgress.index / sweepProgress.total) * 100}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Interactive 37-Attack Matrix grouped in plain English */}
       <section

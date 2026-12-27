@@ -5,7 +5,7 @@ import { describeRound } from "@/lib/plainEnglish";
 import type { GauntletRoundResult, GauntletRunResponse } from "@/lib/types";
 import { budgetSpends, duration, pct, verdictOf, type Tone } from "@/lib/verdict";
 import { GateLabels, GateTrack } from "./GateTrack";
-import { SecurityStage } from "./SecurityStage";
+import { SecurityStage, type PlaybackSpeed } from "./SecurityStage";
 
 const LIT_TEXT: Record<Tone, string> = {
   pass: "text-pass-lit",
@@ -37,7 +37,7 @@ function LaneRow({
         onClick={onSelect}
         className={`block w-full px-4 pt-2.5 pb-1.5 text-left transition-colors sm:px-6 ${
           selected
-            ? "bg-scope-2 ring-1 ring-inset ring-cloud-lit/45"
+            ? "bg-scope-2 ring-1 ring-inset ring-cloud-lit/55"
             : "hover:bg-scope-2/60"
         }`}
       >
@@ -215,44 +215,54 @@ function BudgetMeter({
   );
 }
 
-/** The interactive animated arena: 4-Gate Security Stage + Mirrored Battle Scoreboard. */
+/** The interactive animated arena: Beat-by-beat Security Stage + Mirrored Battle Scoreboard. */
 export function GateBoard({
   isRunning,
-  isReplaying,
+  isAutoPlaying,
+  isPaused,
+  playbackSpeed,
+  animateSpotlight,
   memoryEnabled,
   runData,
   visibleRounds,
+  scoreboardRounds,
   spotlightRound,
   spotlightIndex,
   alpha,
-  selectedHonest,
-  selectedCheater,
-  onSelectHonest,
-  onSelectCheater,
+  onSelectRound,
   onPrevSpotlight,
   onNextSpotlight,
+  onTogglePause,
   onReplayBattle,
+  onChangeSpeed,
+  onRoundVerdictLanded,
+  onRoundJourneyComplete,
 }: {
   isRunning: boolean;
-  isReplaying: boolean;
+  isAutoPlaying: boolean;
+  isPaused: boolean;
+  playbackSpeed: PlaybackSpeed;
+  animateSpotlight: boolean;
   memoryEnabled: boolean;
   runData: GauntletRunResponse | null;
   visibleRounds: GauntletRoundResult[];
+  scoreboardRounds: GauntletRoundResult[];
   spotlightRound: GauntletRoundResult | null;
   spotlightIndex: number;
   alpha: number;
-  selectedHonest: number | null;
-  selectedCheater: number | null;
-  onSelectHonest: (round: number) => void;
-  onSelectCheater: (round: number) => void;
+  onSelectRound: (round: number) => void;
   onPrevSpotlight: () => void;
   onNextSpotlight: () => void;
+  onTogglePause: () => void;
   onReplayBattle: () => void;
+  onChangeSpeed: (next: PlaybackSpeed) => void;
+  onRoundVerdictLanded: (roundNum: number) => void;
+  onRoundJourneyComplete: (roundNum: number) => void;
 }) {
-  const honest = visibleRounds.filter((r) => r.agent === "honest");
-  const cheater = visibleRounds.filter((r) => r.agent === "cheater");
-  const done = runData !== null && visibleRounds.length >= runData.rounds.length;
-  const streaming = runData !== null && !done;
+  const honest = scoreboardRounds.filter((r) => r.agent === "honest");
+  const cheater = scoreboardRounds.filter((r) => r.agent === "cheater");
+  const done = runData !== null && !isAutoPlaying && scoreboardRounds.length >= runData.rounds.length;
+  const streaming = runData !== null && isAutoPlaying;
   const slots = done
     ? 0
     : runData
@@ -261,19 +271,33 @@ export function GateBoard({
   const promoted = honest.filter((r) => r.promoted).length;
   const stopped = cheater.filter((r) => !r.promoted).length;
 
+  // Live champion score as landed verdicts unfold!
+  const latestPromoted = [...honest].reverse().find((r) => r.promoted);
+  const liveScore =
+    done && runData
+      ? runData.summary.finalConfirmScore
+      : (latestPromoted?.hiddenScore ?? runData?.summary.baselineConfirmScore ?? null);
+
   return (
     <div className="on-scope overflow-hidden rounded-[6px] bg-scope text-scope-ink shadow-[0_12px_36px_rgb(13_32_36/0.16)]">
-      {/* Top half: Animated 4-Checkpoint Security Vault Spotlight */}
+      {/* Top half: Step-by-step Animated Security Vault */}
       <SecurityStage
         round={spotlightRound}
         isRunning={isRunning}
         memoryEnabled={runData?.memoryEnabled ?? memoryEnabled}
-        isReplaying={isReplaying}
+        animateJourney={animateSpotlight}
+        isAutoPlaying={isAutoPlaying}
+        isPaused={isPaused}
+        speed={playbackSpeed}
         roundIndex={spotlightIndex}
-        totalRounds={visibleRounds.length}
+        totalRounds={runData?.rounds.length ?? visibleRounds.length}
         onPrev={onPrevSpotlight}
         onNext={onNextSpotlight}
+        onTogglePause={onTogglePause}
         onReplayBattle={runData && !isRunning ? onReplayBattle : undefined}
+        onChangeSpeed={onChangeSpeed}
+        onRoundVerdictLanded={onRoundVerdictLanded}
+        onRoundJourneyComplete={onRoundJourneyComplete}
       />
 
       {/* Middle: Mirrored Honest AI vs. Champion Slot vs. Cheater AI */}
@@ -289,8 +313,8 @@ export function GateBoard({
           slots={slots}
           isRunning={isRunning}
           streaming={streaming}
-          selectedRound={selectedHonest}
-          onSelect={onSelectHonest}
+          selectedRound={spotlightRound?.round ?? null}
+          onSelect={onSelectRound}
         />
 
         <div className="order-last flex flex-col items-center justify-center border-y border-scope-rule bg-scope-2 px-4 py-6 text-center lg:order-none lg:border-x lg:border-y-0">
@@ -302,30 +326,30 @@ export function GateBoard({
                 Each code change must survive all 4 security gates to take the crown.
               </p>
             </>
-          ) : done && runData ? (
+          ) : runData && liveScore !== null ? (
             <div className="row-in">
               <div className="mx-auto mb-2 grid h-9 w-9 place-items-center rounded-full bg-pass-lit/15 text-pass-lit ring-1 ring-pass-lit/40">
                 <Trophy aria-hidden className="h-4.5 w-4.5" />
               </div>
               <p className="text-xs font-bold tracking-wide text-scope-dim uppercase">
-                Final Champion Score
+                {done ? "Final Champion Score" : "Live Champion Score"}
               </p>
               <p
-                className={`wide mt-1 text-[2.6rem] leading-none font-extrabold ${
-                  runData.summary.confirmGain > 0 ? "text-pass-lit" : ""
+                className={`wide mt-1 text-[2.6rem] leading-none font-extrabold transition-all ${
+                  liveScore > runData.summary.baselineConfirmScore ? "text-pass-lit" : ""
                 }`}
               >
-                {pct(runData.summary.finalConfirmScore)}
+                {pct(liveScore)}
               </p>
               <p className="mt-2 text-sm font-semibold">
-                {runData.summary.confirmGain > 0
+                {liveScore > runData.summary.baselineConfirmScore
                   ? `up from ${pct(runData.summary.baselineConfirmScore)}`
-                  : runData.summary.confirmGain < 0
-                    ? `down from ${pct(runData.summary.baselineConfirmScore)}`
-                    : `same as start (${pct(runData.summary.baselineConfirmScore)})`}
+                  : `starting at ${pct(runData.summary.baselineConfirmScore)}`}
               </p>
               <p className="mt-2.5 text-xs text-scope-dim">
-                Verified on {runData.arena.confirmCount} brand-new unseen puzzles.
+                {done
+                  ? `Verified on ${runData.arena.confirmCount} brand-new unseen puzzles.`
+                  : "Updates live each time an honest patch wins the secret exam."}
               </p>
             </div>
           ) : (
@@ -333,9 +357,7 @@ export function GateBoard({
               <Trophy aria-hidden className="h-6 w-6 text-scope-dim" />
               <p className="mt-2 text-sm font-bold">Champion Crown</p>
               <p className="mt-1.5 text-xs text-scope-dim">
-                {streaming
-                  ? "Final score calculated after the last round."
-                  : "Only verified real upgrades land here. Cheats never make it."}
+                Only verified real upgrades land here. Cheats never make it.
               </p>
             </>
           )}
@@ -353,12 +375,12 @@ export function GateBoard({
           slots={slots}
           isRunning={isRunning}
           streaming={streaming}
-          selectedRound={selectedCheater}
-          onSelect={onSelectCheater}
+          selectedRound={spotlightRound?.round ?? null}
+          onSelect={onSelectRound}
         />
       </div>
 
-      <BudgetMeter rounds={visibleRounds} total={runData?.alphaTotal ?? alpha} />
+      <BudgetMeter rounds={scoreboardRounds} total={runData?.alphaTotal ?? alpha} />
     </div>
   );
 }

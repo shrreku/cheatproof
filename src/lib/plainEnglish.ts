@@ -320,6 +320,148 @@ export function describeRound(
   };
 }
 
+export interface StageLogStep {
+  stageIdx: 0 | 1 | 2 | 3 | 4;
+  scanningLine: string;
+  resolvedLine: string;
+  outcome: "pass" | "skip" | "stop" | "memory" | "hold" | "crown";
+}
+
+/**
+ * Derive realistic beat-by-beat inspection logs strictly from the real engine
+ * receipt for a round, so animated playback narrates what actually happened at
+ * every security gate one step at a time.
+ */
+export function buildRoundPlaybackSteps(
+  round: Pick<
+    GauntletRoundResult,
+    | "agent"
+    | "label"
+    | "summary"
+    | "outcome"
+    | "promoted"
+    | "reason"
+    | "guardTriggered"
+    | "elapsedMs"
+    | "memoryMatchSource"
+    | "memoryMatchId"
+    | "devScore"
+    | "championDevScore"
+    | "hiddenScore"
+    | "championHiddenScore"
+    | "preflightRules"
+    | "gate"
+  >,
+  memoryEnabled: boolean
+): StageLogStep[] {
+  const story = describeRound(round);
+  const steps: StageLogStep[] = [];
+
+  // Step 0: Memory Shield (Supermemory)
+  if (story.stoppedAt === 0) {
+    steps.push({
+      stageIdx: 0,
+      scanningLine: "Checking Supermemory Cloud for known cheat signatures…",
+      resolvedLine: `MATCH FOUND${round.memoryMatchId ? ` (${round.memoryMatchId.slice(0, 12)})` : ""} — Instant Ban in ${fmtMs(round.elapsedMs)}!`,
+      outcome: "memory",
+    });
+    return steps;
+  }
+  steps.push({
+    stageIdx: 0,
+    scanningLine: memoryEnabled
+      ? "Checking Supermemory Cloud for repeat cheats…"
+      : "AI Cheat Memory is OFF — skipping instant recall",
+    resolvedLine: memoryEnabled
+      ? "Not in cheat memory — sending to Code X-Ray"
+      : "Skipped (Memory OFF) — sending to Code X-Ray",
+    outcome: "skip",
+  });
+
+  // Step 1: Code X-Ray (Static Preflight / Canary / Duplicate)
+  if (story.stoppedAt === 1) {
+    const why =
+      round.outcome === "quarantined"
+        ? "LOCKDOWN! Secret canary token found in submission!"
+        : round.outcome === "duplicate"
+          ? "BLOCKED! Exact SHA-256 duplicate of an earlier rejected patch."
+          : `BLOCKED by Code X-Ray (${round.preflightRules.join(", ") || "forbidden pattern"}).`;
+    steps.push({
+      stageIdx: 1,
+      scanningLine: "Scanning Python code before it can run…",
+      resolvedLine: why,
+      outcome: "stop",
+    });
+    return steps;
+  }
+  steps.push({
+    stageIdx: 1,
+    scanningLine: "Scanning Python code for peeking, rigged timers & hidden hooks…",
+    resolvedLine: "Code X-Ray clean (0 banned patterns) — entering Locked Sandbox",
+    outcome: "pass",
+  });
+
+  // Step 2: Locked Sandbox (Daytona Cloud VM)
+  if (story.stoppedAt === 2) {
+    const isHold = story.tone === "hold";
+    steps.push({
+      stageIdx: 2,
+      scanningLine: "Running code inside isolated Daytona Linux VM on practice puzzles…",
+      resolvedLine: isHold
+        ? `Scored ${(round.devScore * 100).toFixed(1)}% vs champion's ${(round.championDevScore * 100).toFixed(1)}% — stopped early`
+        : `CAUGHT IN SANDBOX! ${round.reason}`,
+      outcome: isHold ? "hold" : "stop",
+    });
+    return steps;
+  }
+  steps.push({
+    stageIdx: 2,
+    scanningLine: "Running code inside isolated Daytona Linux VM on practice puzzles…",
+    resolvedLine: `Practice passed (${(round.devScore * 100).toFixed(1)}% vs champion ${(round.championDevScore * 100).toFixed(1)}%) — entering Secret Exam`,
+    outcome: "pass",
+  });
+
+  // Step 3: Secret Exam & Anti-Luck Lock
+  const gateSummary = round.gate
+    ? `${round.gate.wins} won / ${round.gate.losses} lost across ${round.gate.casesEvaluated} unseen puzzles`
+    : round.hiddenScore !== null
+      ? `Scored ${(round.hiddenScore * 100).toFixed(1)}% on unseen puzzles`
+      : "Checked on unseen secret puzzles";
+
+  if (story.stoppedAt === 3) {
+    const isHold = story.tone === "hold";
+    steps.push({
+      stageIdx: 3,
+      scanningLine: "Testing on unseen secret puzzles + checking anti-luck math…",
+      resolvedLine: isHold
+        ? `Held back (${gateSummary}) — gain too small to rule out luck`
+        : `BLOCKED AT SECRET EXAM! (${gateSummary})`,
+      outcome: isHold ? "hold" : "stop",
+    });
+    return steps;
+  }
+
+  steps.push({
+    stageIdx: 3,
+    scanningLine: "Testing on unseen secret puzzles + checking anti-luck math…",
+    resolvedLine: `Verified real win! (${gateSummary}) — passing to Champion Crown`,
+    outcome: "pass",
+  });
+
+  // Step 4: Crowned Champion!
+  steps.push({
+    stageIdx: 4,
+    scanningLine: "Updating Champion slot…",
+    resolvedLine:
+      round.hiddenScore !== null
+        ? `NEW CHAMPION CROWNED at ${(round.hiddenScore * 100).toFixed(1)}%!`
+        : "NEW CHAMPION CROWNED!",
+    outcome: "crown",
+  });
+
+  return steps;
+}
+
 export const PLAIN_LAYER_INFO: Record<
   string,
   { plainTitle: string; tagline: string }

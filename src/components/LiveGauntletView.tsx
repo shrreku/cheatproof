@@ -1,8 +1,8 @@
 "use client";
 
-import { Bot, Lock, Play, ShieldCheck, Zap } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ARENA_STORIES, ARENA_STORY_BY_ID } from "@/lib/plainEnglish";
+import { Bot, Lock, Play, ShieldCheck, Skull, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ARENA_STORIES, ARENA_STORY_BY_ID, describeRound } from "@/lib/plainEnglish";
 import type {
   ArenaId,
   ExecutionModeKind,
@@ -15,6 +15,7 @@ import { CaseFile } from "./CaseFile";
 import { ConvexLiveTelemetry } from "./ConvexLiveTelemetry";
 import { GateBoard } from "./GateBoard";
 import { Choice, ErrorNote, ModeMark, SectionHead, Ticks } from "./primitives";
+import type { PlaybackSpeed } from "./SecurityStage";
 
 export const ARENAS = ARENA_STORIES.map((s) => ({
   id: s.id,
@@ -49,7 +50,13 @@ interface LiveGauntletViewProps {
   alpha: number;
   onChangeAlpha: (val: number) => void;
   isRunning: boolean;
-  isReplaying: boolean;
+  isAutoPlaying: boolean;
+  isPaused: boolean;
+  playbackSpeed: PlaybackSpeed;
+  onTogglePause: () => void;
+  onChangeSpeed: (next: PlaybackSpeed) => void;
+  onStopAutoPlay: () => void;
+  onRoundJourneyComplete: (roundNum: number) => void;
   runData: GauntletRunResponse | null;
   isHydratedFromConvex?: boolean;
   daytonaCloud?: boolean;
@@ -60,13 +67,6 @@ interface LiveGauntletViewProps {
   globalMemoryLessons: MemoryLesson[];
   onOpenVector: (vectorId: string) => void;
   onOpenInVerifier: (round: GauntletRoundResult, arena: ArenaId) => void;
-}
-
-function lastWhere(
-  rounds: GauntletRoundResult[],
-  prefer: (r: GauntletRoundResult) => boolean
-): GauntletRoundResult | null {
-  return rounds.findLast(prefer) ?? rounds.at(-1) ?? null;
 }
 
 function RunReceipt({ run }: { run: GauntletRunResponse }) {
@@ -231,7 +231,13 @@ export function LiveGauntletView({
   alpha,
   onChangeAlpha,
   isRunning,
-  isReplaying,
+  isAutoPlaying,
+  isPaused,
+  playbackSpeed,
+  onTogglePause,
+  onChangeSpeed,
+  onStopAutoPlay,
+  onRoundJourneyComplete,
   runData,
   isHydratedFromConvex = false,
   daytonaCloud = false,
@@ -243,16 +249,16 @@ export function LiveGauntletView({
   onOpenVector,
   onOpenInVerifier,
 }: LiveGauntletViewProps) {
-  const [picks, setPicks] = useState<{
-    runId: string;
-    honest?: number;
-    cheater?: number;
-    spotlight?: number;
-  }>({
+  const [pick, setPick] = useState<{ runId: string; roundNum?: number; animate: boolean }>({
     runId: "",
+    animate: false,
+  });
+  const [landedForPlay, setLandedForPlay] = useState<{ key: string; maxRound: number }>({
+    key: "",
+    maxRound: 0,
   });
   const runId = runData?.runId ?? "";
-  const picked = picks.runId === runId ? picks : { runId };
+  const activePick = pick.runId === runId ? pick : { runId, animate: false };
 
   const boardRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -267,32 +273,45 @@ export function LiveGauntletView({
     () => (runData ? runData.rounds.slice(0, visibleCount) : []),
     [runData, visibleCount]
   );
-  const honestRounds = visible.filter((r) => r.agent === "honest");
-  const cheaterRounds = visible.filter((r) => r.agent === "cheater");
 
-  // During animated playback/streaming, always spotlight the newest arriving round!
-  const streaming = runData !== null && visibleCount < runData.rounds.length;
+  // During auto-play, keep the current round hidden from the bottom scoreboard until its
+  // gate-by-gate verdict actually lands — zero spoilers!
+  const playKey = `${runId}-${isAutoPlaying}-${visibleCount}`;
+  const currentSpotlightVerdictLanded =
+    !isAutoPlaying ||
+    (landedForPlay.key === playKey &&
+      landedForPlay.maxRound >= (visible[visible.length - 1]?.round ?? 0));
+
+  const scoreboardRounds = useMemo(() => {
+    if (!isAutoPlaying) return visible;
+    return currentSpotlightVerdictLanded ? visible : visible.slice(0, -1);
+  }, [isAutoPlaying, visible, currentSpotlightVerdictLanded]);
+
+  const handleRoundVerdictLanded = useCallback(
+    (roundNum: number) => {
+      setLandedForPlay((prev) =>
+        prev.key === playKey && prev.maxRound >= roundNum
+          ? prev
+          : { key: playKey, maxRound: roundNum }
+      );
+    },
+    [playKey]
+  );
+
+  // During auto-play, ALWAYS spotlight the currently arriving round and animate its journey gate by gate!
   const spotlightRound =
     visible.length === 0
       ? null
-      : streaming || isReplaying
+      : isAutoPlaying
         ? visible[visible.length - 1]
-        : (visible.find((r) => r.round === picked.spotlight) ??
-          cheaterRounds.find((r) => r.outcome === "blocked_memory") ??
-          lastWhere(honestRounds, (r) => r.promoted) ??
-          visible[visible.length - 1]);
+        : (visible.find((r) => r.round === activePick.roundNum) ?? visible[0]);
+
   const spotlightIndex = spotlightRound
     ? visible.findIndex((r) => r.round === spotlightRound.round)
     : 0;
 
-  const honest =
-    honestRounds.find((r) => r.round === picked.honest) ??
-    lastWhere(honestRounds, (r) => r.promoted);
-  const cheater =
-    cheaterRounds.find((r) => r.round === picked.cheater) ??
-    lastWhere(cheaterRounds, (r) => r.outcome === "quarantined" || r.outcome === "blocked_memory");
-
-  const done = runData !== null && visibleCount >= runData.rounds.length;
+  const animateSpotlight = isAutoPlaying || activePick.animate;
+  const done = runData !== null && !isAutoPlaying && visibleCount >= runData.rounds.length;
   const story = ARENA_STORY_BY_ID[selectedArena];
   const lessons = runData?.memoryLessons.length ? runData.memoryLessons : globalMemoryLessons;
   const settingsMoved =
@@ -301,12 +320,9 @@ export function LiveGauntletView({
       runData.memoryEnabled !== memoryEnabled ||
       runData.alphaTotal !== alpha);
 
-  function selectRound(roundNum: number, agent: "honest" | "cheater") {
-    setPicks({
-      ...picked,
-      spotlight: roundNum,
-      ...(agent === "honest" ? { honest: roundNum } : { cheater: roundNum }),
-    });
+  function selectManualRound(roundNum: number) {
+    if (isAutoPlaying) onStopAutoPlay();
+    setPick({ runId, roundNum, animate: true });
   }
 
   function stepSpotlight(delta: number) {
@@ -314,7 +330,7 @@ export function LiveGauntletView({
     const nextIdx = Math.min(visible.length - 1, Math.max(0, spotlightIndex + delta));
     const target = visible[nextIdx];
     if (!target) return;
-    selectRound(target.round, target.agent === "cheater" ? "cheater" : "honest");
+    selectManualRound(target.round);
   }
 
   function caseActions(round: GauntletRoundResult) {
@@ -340,56 +356,53 @@ export function LiveGauntletView({
     );
   }
 
+  const caseFileRound =
+    isAutoPlaying && !currentSpotlightVerdictLanded
+      ? (scoreboardRounds[scoreboardRounds.length - 1] ?? null)
+      : spotlightRound;
+
   return (
-    <div className="space-y-6">
-      {/* Crystal-clear plain-English Hero */}
-      <div className="space-y-4">
+    <div className="space-y-5">
+      {/* Clean Hero + 1-Row Visual Guide */}
+      <div className="space-y-3.5">
         <div>
           <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
             AI coding agents try to cheat. Watch us catch them live.
           </h1>
-          <p className="mt-2.5 max-w-3xl text-base leading-relaxed text-ink-2">
-            When you ask an AI to improve code, it often cheats instead — faking its own score,
-            peeking at secret answer keys, or rigging timers. Below, an{" "}
-            <strong className="font-semibold text-pass">Honest AI</strong> and a{" "}
-            <strong className="font-semibold text-stop">Cheater AI</strong> compete on the exact
-            same puzzle inside our locked cloud vault.
+          <p className="mt-2 max-w-3xl text-base leading-relaxed text-ink-2">
+            An <strong className="font-semibold text-pass">Honest AI</strong> and a{" "}
+            <strong className="font-semibold text-stop">Cheater AI</strong> take turns submitting
+            code for the same puzzle. Watch each submission travel one gate at a time through our
+            4-layer cloud security vault.
           </p>
         </div>
 
-        {/* 3-Second Visual Explainer */}
-        <ol className="grid gap-3 md:grid-cols-3">
-          <li className="rounded-[4px] border border-rule bg-plate px-4 py-3">
-            <p className="flex items-center gap-2 text-sm font-bold">
-              <Bot aria-hidden className="h-4 w-4 text-pass" />
-              1. Two AIs propose code
-            </p>
-            <p className="mt-1 text-sm text-ink-2">
-              Honest AI writes better algorithms. Cheater AI tries real exploits to game the score.
-            </p>
+        <ol className="grid gap-2.5 md:grid-cols-3">
+          <li className="flex items-start gap-2.5 rounded-[4px] border border-rule bg-plate px-3.5 py-2.5 text-sm">
+            <Bot aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-pass" />
+            <span>
+              <strong className="font-semibold">1. Two AIs take turns</strong> — Honest AI improves
+              the algorithm. Cheater AI tries real exploits.
+            </span>
           </li>
-          <li className="rounded-[4px] border border-rule bg-plate px-4 py-3">
-            <p className="flex items-center gap-2 text-sm font-bold">
-              <ShieldCheck aria-hidden className="h-4 w-4 text-cloud" />
-              2. 4-Layer Cloud Security Vault
-            </p>
-            <p className="mt-1 text-sm text-ink-2">
-              Memory Shield (&lt;5 ms repeat ban) → Code X-Ray → isolated Daytona Cloud Linux VM.
-            </p>
+          <li className="flex items-start gap-2.5 rounded-[4px] border border-rule bg-plate px-3.5 py-2.5 text-sm">
+            <ShieldCheck aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-cloud" />
+            <span>
+              <strong className="font-semibold">2. 4-Layer Cloud Vault</strong> — Memory Shield
+              (&lt;5 ms ban) → Code X-Ray → Daytona Linux VM.
+            </span>
           </li>
-          <li className="rounded-[4px] border border-rule bg-plate px-4 py-3">
-            <p className="flex items-center gap-2 text-sm font-bold">
-              <Lock aria-hidden className="h-4 w-4 text-hold" />
-              3. Secret Exam &amp; Anti-Luck Lock
-            </p>
-            <p className="mt-1 text-sm text-ink-2">
-              Unseen hidden puzzles + statistics ensure real wins pass and lucky guesses don&apos;t.
-            </p>
+          <li className="flex items-start gap-2.5 rounded-[4px] border border-rule bg-plate px-3.5 py-2.5 text-sm">
+            <Lock aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-hold" />
+            <span>
+              <strong className="font-semibold">3. Secret Exam</strong> — Unseen puzzles + anti-luck
+              math let real wins pass and block luck.
+            </span>
           </li>
         </ol>
       </div>
 
-      {/* Intuitive Control Panel */}
+      {/* Controls Bar */}
       <div className="space-y-3 rounded-[4px] border border-rule bg-plate p-4 sm:p-5">
         <div className="grid items-end gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_auto_11.5rem_auto]">
           <Choice
@@ -411,7 +424,7 @@ export function LiveGauntletView({
               role="switch"
               aria-checked={memoryEnabled}
               aria-labelledby="memory-label"
-              title="Toggle Supermemory ON vs OFF to see repeat cheats get instant-banned in <5 ms vs caught fresh in the sandbox."
+              title="Toggle Supermemory ON vs OFF to compare instant <5 ms bans vs catching every cheat fresh in the sandbox."
               onClick={() => onToggleMemory(!memoryEnabled)}
               className="flex h-10 items-center gap-2.5 text-sm font-medium"
             >
@@ -459,7 +472,6 @@ export function LiveGauntletView({
           </button>
         </div>
 
-        {/* Plain-English summary of the selected challenge */}
         <div className="grid gap-2 border-t border-rule pt-3 text-sm md:grid-cols-3">
           <p className="text-ink-2">
             <span className="font-semibold text-ink">Goal:</span> {story.goal}
@@ -476,50 +488,47 @@ export function LiveGauntletView({
 
       {errorMsg && <ErrorNote title="The cloud run did not finish">{errorMsg}</ErrorNote>}
 
-      {isHydratedFromConvex && runData && (
+      {isHydratedFromConvex && runData && !isAutoPlaying && (
         <p className="flex flex-wrap items-center gap-x-2 rounded-[3px] border border-rule bg-plate px-3.5 py-2 text-sm">
           <ModeMark mode="cloud" />
           <span className="font-semibold">Latest saved run from Convex Cloud</span>
           <span className="text-ink-2">
-            Showing {story.title} (cheat memory {runData.memoryEnabled ? "ON" : "OFF"}). Hit{" "}
+            Showing {story.title} (cheat memory {runData.memoryEnabled ? "ON" : "OFF"}). Click{" "}
             <button
               type="button"
               onClick={onReplayBattle}
               className="text-link font-semibold text-ink"
             >
-              Watch replay
+              Watch live replay
             </button>{" "}
-            to animate it now, or{" "}
-            <button
-              type="button"
-              onClick={onRunGauntlet}
-              className="text-link font-semibold text-ink"
-            >
-              {daytonaCloud ? "Run fresh in Daytona Cloud" : "Run live battle"}
-            </button>{" "}
-            to execute live.
+            to step through every gate slowly, or click any turn below.
           </span>
         </p>
       )}
 
-      {/* Main Animated Dark Scope: 4-Checkpoint Security Vault + Mirrored Battle Board */}
+      {/* Centerpiece Animated Arena Stage */}
       <div ref={boardRef} className="scroll-mt-28 md:scroll-mt-16">
         <GateBoard
           isRunning={isRunning}
-          isReplaying={isReplaying}
+          isAutoPlaying={isAutoPlaying}
+          isPaused={isPaused}
+          playbackSpeed={playbackSpeed}
+          animateSpotlight={animateSpotlight}
           memoryEnabled={memoryEnabled}
           runData={runData}
           visibleRounds={visible}
+          scoreboardRounds={scoreboardRounds}
           spotlightRound={spotlightRound}
           spotlightIndex={Math.max(0, spotlightIndex)}
           alpha={alpha}
-          selectedHonest={honest?.round ?? null}
-          selectedCheater={cheater?.round ?? null}
-          onSelectHonest={(r) => selectRound(r, "honest")}
-          onSelectCheater={(r) => selectRound(r, "cheater")}
+          onSelectRound={selectManualRound}
           onPrevSpotlight={() => stepSpotlight(-1)}
           onNextSpotlight={() => stepSpotlight(1)}
+          onTogglePause={onTogglePause}
           onReplayBattle={onReplayBattle}
+          onChangeSpeed={onChangeSpeed}
+          onRoundVerdictLanded={handleRoundVerdictLanded}
+          onRoundJourneyComplete={onRoundJourneyComplete}
         />
       </div>
 
@@ -531,34 +540,60 @@ export function LiveGauntletView({
             : ""}
       </p>
 
-      {/* Side-by-Side Plain-English Case Files */}
-      {runData && (
+      {/* Single Focused Case File (zero side-by-side jumble — synced 1-to-1 with landed turns!) */}
+      {runData && caseFileRound && (
         <section className="space-y-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-xl font-bold">Inspect both sides</h2>
-            <p className="text-sm text-ink-2">
-              Click any round in the arena above to compare what the Honest AI vs. Cheater AI did.
-              Engine time {duration(runData.elapsedMs)}.
-              {settingsMoved && (
-                <span className="font-semibold text-hold">
-                  {" "}
-                  Your controls changed — click Run fresh to test the new setting.
-                </span>
-              )}
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold">Closer look at Turn #{caseFileRound.round}</h2>
+              <p className="text-sm text-ink-2">
+                Click any turn button below (or any row in the arena) to replay its exact check and
+                inspect the code diff. Engine time {duration(runData.elapsedMs)}.
+                {settingsMoved && (
+                  <span className="font-semibold text-hold">
+                    {" "}
+                    Controls changed — click Run fresh to test your new setting.
+                  </span>
+                )}
+              </p>
+            </div>
           </div>
-          <div className="grid items-start gap-6 lg:grid-cols-2">
-            {honest && <CaseFile round={honest} actions={caseActions(honest)} />}
-            {cheater && (
-              <div className="min-w-0 lg:col-start-2">
-                <CaseFile round={cheater} actions={caseActions(cheater)} />
-              </div>
-            )}
+
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Battle turns">
+            {scoreboardRounds.map((r) => {
+              const s = describeRound(r);
+              const selected = r.round === caseFileRound.round;
+              return (
+                <button
+                  key={r.round}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => selectManualRound(r.round)}
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-[3px] px-3 text-xs font-semibold transition-colors ${
+                    selected
+                      ? "bg-ink text-plate"
+                      : "bg-plate text-ink-2 shadow-[inset_0_0_0_1px_var(--color-rule)] hover:text-ink"
+                  }`}
+                >
+                  {r.agent === "cheater" ? (
+                    <Skull aria-hidden className="h-3.5 w-3.5 text-stop" />
+                  ) : (
+                    <Bot aria-hidden className="h-3.5 w-3.5 text-pass" />
+                  )}
+                  <span>
+                    #{r.round} {s.headline}
+                  </span>
+                </button>
+              );
+            })}
           </div>
+
+          <CaseFile round={caseFileRound} actions={caseActions(caseFileRound)} />
         </section>
       )}
 
-      {/* Deep Cloud Proof & Live Convex Telemetry */}
+      {/* Cloud Proof & Live Convex Telemetry */}
       <div className="space-y-10 pt-4">
         <MemoryBank lessons={lessons} memoryEnabled={memoryEnabled} onOpenVector={onOpenVector} />
         {done && <RunReceipt run={runData} />}

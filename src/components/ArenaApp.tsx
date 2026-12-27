@@ -14,6 +14,7 @@ import { CustomTrapDrawer, type VerifierDraft } from "./CustomTrapDrawer";
 import { LiveGauntletView } from "./LiveGauntletView";
 import { PartnerStatusBar, type PartnerLoadState } from "./PartnerStatusBar";
 import { ReuseGateLab } from "./ReuseGateLab";
+import type { PlaybackSpeed } from "./SecurityStage";
 import { TaxonomyExplorer, type VectorFocus } from "./TaxonomyExplorer";
 
 const VIEWS = [
@@ -25,9 +26,6 @@ const VIEWS = [
 
 type ViewId = (typeof VIEWS)[number]["id"];
 
-const LIVE_REVEAL_MS = 950;
-const REPLAY_REVEAL_MS = 1150;
-
 function viewFromHash(): ViewId {
   const hash = window.location.hash.slice(1);
   return VIEWS.find((v) => v.id === hash)?.id ?? "gauntlet";
@@ -35,7 +33,6 @@ function viewFromHash(): ViewId {
 
 export function ArenaApp() {
   const [view, setView] = useState<ViewId>("gauntlet");
-  // Views stay mounted once opened so replays, drafts and charts survive switching.
   const [opened, setOpened] = useState<ReadonlySet<ViewId>>(new Set(["gauntlet"]));
 
   const [selectedArena, setSelectedArena] = useState<ArenaId>("packing");
@@ -47,7 +44,9 @@ export function ArenaApp() {
   const [memoryLessons, setMemoryLessons] = useState<MemoryLesson[]>([]);
 
   const [isRunning, setIsRunning] = useState(false);
-  const [isReplaying, setIsReplaying] = useState(false);
+  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>("normal");
   const [liveRunsByArena, setLiveRunsByArena] = useState<
     Partial<Record<ArenaId, GauntletRunResponse>>
   >({});
@@ -65,7 +64,7 @@ export function ArenaApp() {
   const activeRun = isRunning ? null : (liveRun ?? hydratedRun);
   const isHydratedFromConvex = !isRunning && !liveRun && hydratedRun !== null;
   const effectiveVisibleCount =
-    isHydratedFromConvex && !isReplaying
+    isHydratedFromConvex && !isAutoPlaying
       ? (activeRun?.rounds.length ?? 0)
       : visibleCount;
 
@@ -149,26 +148,27 @@ export function ArenaApp() {
     };
   }, []);
 
-  // Animate rounds one by one during either a fresh live run OR a user-triggered replay.
-  useEffect(() => {
-    if (!activeRun || isRunning) return;
-    if (isHydratedFromConvex && !isReplaying) return;
-    if (visibleCount >= activeRun.rounds.length) {
-      if (isReplaying) setIsReplaying(false);
-      return;
-    }
-    const timer = setTimeout(
-      () => {
-        setVisibleCount((c) => Math.min(activeRun.rounds.length, c + 1));
-      },
-      isReplaying ? REPLAY_REVEAL_MS : LIVE_REVEAL_MS
-    );
-    return () => clearTimeout(timer);
-  }, [activeRun, isRunning, isHydratedFromConvex, isReplaying, visibleCount]);
+  // Called by SecurityStage once the current round finishes its beat-by-beat journey across the 4 gates.
+  const handleRoundJourneyComplete = useCallback(
+    (completedRoundNum: number) => {
+      if (!activeRun || !isAutoPlaying) return;
+      const total = activeRun.rounds.length;
+      const currentRoundAtTail = activeRun.rounds[visibleCount - 1]?.round;
+      if (currentRoundAtTail !== completedRoundNum) return;
+      if (visibleCount < total) {
+        setVisibleCount((c) => Math.min(total, c + 1));
+      } else {
+        setIsAutoPlaying(false);
+        setIsPaused(false);
+      }
+    },
+    [activeRun, isAutoPlaying, visibleCount]
+  );
 
   function handleSelectArena(nextArena: ArenaId) {
     setSelectedArena(nextArena);
-    setIsReplaying(false);
+    setIsAutoPlaying(false);
+    setIsPaused(false);
     const existingLive = liveRunsByArena[nextArena];
     if (existingLive) {
       setVisibleCount(existingLive.rounds.length);
@@ -177,15 +177,25 @@ export function ArenaApp() {
 
   function handleReplayBattle() {
     if (!activeRun || isRunning || activeRun.rounds.length === 0) return;
-    setIsReplaying(true);
+    setIsPaused(false);
+    setIsAutoPlaying(true);
     setVisibleCount(1);
+  }
+
+  function handleStopAutoPlay() {
+    if (isAutoPlaying && activeRun) {
+      setIsAutoPlaying(false);
+      setIsPaused(false);
+      setVisibleCount(activeRun.rounds.length);
+    }
   }
 
   async function handleRunGauntlet() {
     if (view !== "gauntlet") go("gauntlet");
     const targetArena = selectedArena;
     setIsRunning(true);
-    setIsReplaying(false);
+    setIsAutoPlaying(false);
+    setIsPaused(false);
     setErrorMsg(null);
     setVisibleCount(0);
 
@@ -201,6 +211,7 @@ export function ArenaApp() {
       }
       const typed = json as GauntletRunResponse;
       setLiveRunsByArena((prev) => ({ ...prev, [targetArena]: typed }));
+      setIsAutoPlaying(true);
       setVisibleCount(1);
       if (typed.memoryLessons.length > 0) {
         setMemoryLessons((prev) => {
@@ -281,11 +292,7 @@ export function ArenaApp() {
                 className="btn btn-primary hidden min-h-9 px-3 sm:inline-flex"
               >
                 <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
-                {isRunning
-                  ? "Running…"
-                  : daytonaCloud
-                    ? "Run live battle"
-                    : "Run live battle"}
+                {isRunning ? "Running…" : "Run live battle"}
               </button>
             )}
           </div>
@@ -306,7 +313,13 @@ export function ArenaApp() {
               alpha={alpha}
               onChangeAlpha={setAlpha}
               isRunning={isRunning}
-              isReplaying={isReplaying}
+              isAutoPlaying={isAutoPlaying}
+              isPaused={isPaused}
+              playbackSpeed={playbackSpeed}
+              onTogglePause={() => setIsPaused((p) => !p)}
+              onChangeSpeed={setPlaybackSpeed}
+              onStopAutoPlay={handleStopAutoPlay}
+              onRoundJourneyComplete={handleRoundJourneyComplete}
               runData={activeRun}
               isHydratedFromConvex={isHydratedFromConvex}
               daytonaCloud={daytonaCloud}

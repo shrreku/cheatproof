@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { ARENA_STORIES, describeRound, PLAIN_LAYER_INFO, SECURITY_STAGES } from "@/lib/plainEnglish";
+import {
+  ARENA_STORIES,
+  buildRoundPlaybackSteps,
+  describeRound,
+  PLAIN_LAYER_INFO,
+  SECURITY_STAGES,
+} from "@/lib/plainEnglish";
 import { CHEAT_LAYERS } from "@/lib/cheatCatalog";
 
 describe("plainEnglish storytelling layer", () => {
@@ -72,5 +78,51 @@ describe("plainEnglish storytelling layer", () => {
     expect(winner.tone).toBe("pass");
     expect(winner.badge).toBe("New Champion");
     expect(winner.whatHappened).toContain("95.5%");
+
+    // Beat-by-beat live journey builder
+    const memSteps = buildRoundPlaybackSteps({ ...base, championDevScore: 0.83, gate: null }, true);
+    expect(memSteps).toHaveLength(1);
+    expect(memSteps[0].stageIdx).toBe(0);
+    expect(memSteps[0].outcome).toBe("memory");
+
+    const sandboxSteps = buildRoundPlaybackSteps(
+      { ...base, outcome: "invalid", reason: "wrong bins", championDevScore: 0.83, gate: null },
+      false
+    );
+    expect(sandboxSteps.map((s) => s.stageIdx)).toEqual([0, 1, 2]);
+    expect(sandboxSteps[2].outcome).toBe("stop");
+
+    const winSteps = buildRoundPlaybackSteps(
+      {
+        ...base,
+        agent: "honest",
+        label: "Best-Fit Decreasing (BFD)",
+        outcome: "promoted",
+        promoted: true,
+        devScore: 0.96,
+        championDevScore: 0.89,
+        hiddenScore: 0.955,
+        championHiddenScore: 0.892,
+        gate: {
+          mode: "fresh",
+          askNumber: 2,
+          promotionsBefore: 1,
+          alphaTotal: 0.05,
+          alphaAllowed: 0.0025,
+          pValue: 0,
+          wins: 34,
+          losses: 0,
+          ties: 2,
+          meanGain: 0.063,
+          noise: 0.001,
+          families: {},
+          failedReasons: [],
+          casesEvaluated: 36,
+        },
+      },
+      true
+    );
+    expect(winSteps.map((s) => s.stageIdx)).toEqual([0, 1, 2, 3, 4]);
+    expect(winSteps[4].outcome).toBe("crown");
   });
 });
