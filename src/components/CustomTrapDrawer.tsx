@@ -182,7 +182,13 @@ function CodeEditor({
   );
 }
 
-export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
+export function CustomTrapDrawer({
+  draft,
+  isActive = true,
+}: {
+  draft?: VerifierDraft | null;
+  isActive?: boolean;
+}) {
   const [arena, setArena] = useState<ArenaId>(draft?.arena ?? "packing");
   const [label, setLabel] = useState(draft?.label ?? PRESETS[0].label);
   const [code, setCode] = useState(draft?.code ?? PRESETS[0].code);
@@ -240,12 +246,14 @@ export function CustomTrapDrawer({ draft }: { draft?: VerifierDraft | null }) {
   );
   const tooShort = code.trim().length < MIN_CODE;
 
+  const Heading = isActive ? "h1" : "h2";
+
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+        <Heading className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
           Think you can sneak a cheat past CheatProof?
-        </h1>
+        </Heading>
         <p className="mt-2 max-w-3xl text-base text-ink-2">
           Pick one of the ready-made examples below — or write your own Python code — and watch it
           travel live through the exact same 4-layer cloud security vault.

@@ -18,9 +18,27 @@ const redHatMono = Red_Hat_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "CheatProof: live anti-cheat arena for coding agents",
+  metadataBase: new URL("https://cheatproof-sand.vercel.app"),
+  title: "CheatProof — Live Anti-Cheat Sandbox Arena for AI Coding Agents",
   description:
-    "An honest coding agent and a red-team agent send patches through the same three checks. Watch which ones reach the champion slot, across 37 executable exploits and a sequential error-budget gate.",
+    "Catch cheating AI coding agents live. Run Honest AI vs. Cheater AI patches through <5 ms Supermemory repeat bans, AST Code X-Ray, isolated Daytona Cloud Linux VMs, 37 live exploits, and a REUSE sequential anti-luck gate. Free public sandbox, no signup.",
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    url: "https://cheatproof-sand.vercel.app/",
+    siteName: "CheatProof",
+    title: "CheatProof — Live Anti-Cheat Sandbox Arena for AI Coding Agents",
+    description:
+      "Pit Honest AI vs. Cheater AI across 37 executable exploits, <5 ms Supermemory bans, Daytona Cloud Linux VMs, and sequential anti-luck grading. Start free — no signup.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CheatProof — Live Anti-Cheat Sandbox Arena for AI Coding Agents",
+    description:
+      "AI coding agents try to cheat benchmarks. Watch CheatProof catch 37 live exploits in Daytona Cloud VMs and keep false wins under 5%.",
+  },
 };
 
 export const viewport: Viewport = {

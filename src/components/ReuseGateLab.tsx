@@ -609,7 +609,7 @@ function LiveRaceSimulation({ data }: { data: SimulationResult }) {
   );
 }
 
-export function ReuseGateLab() {
+export function ReuseGateLab({ isActive = true }: { isActive?: boolean } = {}) {
   const [settings, setSettings] = useState<LabSettings>(DEFAULTS);
   const [ranWith, setRanWith] = useState<LabSettings | null>(null);
   const [loading, setLoading] = useState(false);
@@ -653,12 +653,14 @@ export function ReuseGateLab() {
     ranWith !== null &&
     (Object.keys(settings) as Array<keyof LabSettings>).some((k) => settings[k] !== ranWith[k]);
 
+  const Heading = isActive ? "h1" : "h2";
+
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+        <Heading className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
           Why “higher score wins” gets fooled 29 times by pure luck.
-        </h1>
+        </Heading>
         <p className="mt-2 max-w-3xl text-base leading-relaxed text-ink-2">
           Watch two graders test the exact same 60 AI attempts live.{" "}
           <strong className="font-semibold text-stop">Normal grading</strong> keeps every lucky

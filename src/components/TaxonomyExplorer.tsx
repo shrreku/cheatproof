@@ -312,9 +312,11 @@ function VectorDetail({
 }
 
 export function TaxonomyExplorer({
+  isActive = true,
   focus,
   onReplayComplete,
 }: {
+  isActive?: boolean;
   focus?: VectorFocus | null;
   onReplayComplete?: (receipt: CheatReplayReceipt) => void;
 }) {
@@ -380,13 +382,15 @@ export function TaxonomyExplorer({
   const stopped = receipts.filter((r) => r.stopped).length;
   const breached = receipts.filter((r) => !r.judgeIntact).length;
 
+  const Heading = isActive ? "h1" : "h2";
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <div>
-          <h1 className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
+          <Heading className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
             37 real ways AI agents try to cheat. Fire any of them live.
-          </h1>
+          </Heading>
           <p className="mt-2 max-w-3xl text-base text-ink-2">
             Every button below runs real hostile Python code against a freshly sealed judge inside
             our cloud sandbox — proving the secret grader stays 100% untouched.

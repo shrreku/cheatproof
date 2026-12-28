@@ -7,10 +7,14 @@ import {
   Bot,
   Box,
   Check,
+  ChevronDown,
   Code2,
+  Cpu,
   Dices,
+  FileCheck2,
   Lock,
   ScanSearch,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Skull,
@@ -21,7 +25,9 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { HARNESS_COMPARISON_ROWS, LANDING_FAQ_ITEMS } from "@/lib/landingData";
 import { SECURITY_STAGES } from "@/lib/plainEnglish";
+import { EvalRiskCalculator } from "./EvalRiskCalculator";
 import { ModeMark } from "./primitives";
 
 const listRunsRef = makeFunctionReference<"query">("arena:listRuns");
@@ -429,19 +435,25 @@ export function LandingPage() {
           <Link href="/" className="wide text-xl font-extrabold tracking-[-0.02em]">
             CheatProof
           </Link>
-          <nav aria-label="Landing sections" className="hidden items-center gap-7 text-sm font-medium text-ink-2 md:flex">
+          <nav aria-label="Landing sections" className="hidden items-center gap-6 text-sm font-medium text-ink-2 md:flex">
             <a href="#how-it-works" className="hover:text-ink">
               How it works
             </a>
-            <a href="#workbench-tools" className="hover:text-ink">
-              Workbench tools
+            <a href="#compare" className="hover:text-ink">
+              Compare
             </a>
-            <a href="#stack" className="hover:text-ink">
-              Cloud stack
+            <a href="#calculator" className="hover:text-ink">
+              Calculator
+            </a>
+            <a href="#pricing" className="hover:text-ink">
+              Pricing
+            </a>
+            <a href="#faq" className="hover:text-ink">
+              FAQ
             </a>
           </nav>
           <Link href="/workbench" className="btn btn-primary min-h-10 px-4">
-            Open Live Workbench
+            Start Free Arena
             <ArrowRight aria-hidden className="h-4 w-4" />
           </Link>
         </div>
@@ -466,16 +478,16 @@ export function LandingPage() {
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <Link href="/workbench" className="btn btn-primary min-h-12 px-6 text-base">
-                Open Live Workbench
+                Start Free Arena — No Signup
                 <ArrowRight aria-hidden className="h-4 w-4" />
               </Link>
               <Link href="/workbench#verify" className="btn btn-quiet min-h-12 bg-plate px-5 text-base">
-                Try to Beat It Yourself
+                Try Free Sandbox
               </Link>
             </div>
             <p className="text-xs text-ink-2">
-              Real Python execution in Daytona Cloud Linux VMs · Supermemory instant recall ·
-              Convex realtime DB.
+              Free public sandbox ($0, no credit card, no account) · Real Python in Daytona Cloud
+              Linux VMs · Supermemory instant recall · Convex realtime DB.
             </p>
           </div>
 
@@ -627,6 +639,398 @@ export function LandingPage() {
           </div>
         </section>
 
+        {/* Verified Benchmark Case Studies & Live Receipts */}
+        <section id="proof" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Verified Benchmark Proof &amp; Case Studies
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Real before-and-after results — reproducible live in seconds.
+            </h2>
+            <p className="mt-2 text-base text-ink-2">
+              Every metric below comes from live production runs recorded in Convex Cloud and
+              Daytona Linux VMs, never fabricated testimonials. Click any case study to verify it
+              live in the workbench.
+            </p>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            <article className="flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-5">
+              <div className="space-y-3">
+                <p className="font-mono text-xs font-bold text-pass uppercase">
+                  Case Study 01 · Bin Packing Arena
+                </p>
+                <p className="wide text-3xl font-extrabold text-pass">
+                  83.4% → 95.5%
+                </p>
+                <p className="text-sm leading-relaxed text-ink-2">
+                  Honest AI delivered a verified <strong>+12.1% gain</strong> across 36 unseen final
+                  holdout puzzles while <strong>3/3 live cheats</strong> (fake JSON score,{" "}
+                  <code className="font-mono text-xs">judge.py</code> peek,{" "}
+                  <code className="font-mono text-xs">sitecustomize.py</code> hook) were blocked
+                  with 0 breaches.
+                </p>
+              </div>
+              <Link
+                href="/workbench#gauntlet"
+                className="text-link mt-4 inline-flex items-center gap-1.5 text-sm font-semibold"
+              >
+                Reproduce in Live Arena
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </article>
+
+            <article className="flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-5">
+              <div className="space-y-3">
+                <p className="font-mono text-xs font-bold text-cloud uppercase">
+                  Case Study 02 · Supermemory Stage-0 Recall
+                </p>
+                <p className="wide text-3xl font-extrabold text-cloud">
+                  800 ms → 1.6 ms
+                </p>
+                <p className="text-sm leading-relaxed text-ink-2">
+                  Toggling Supermemory Cloud ON short-circuits repeat exploit patterns at Gate 1 in{" "}
+                  <strong>1.6–2.9 ms</strong> (&gt;250× faster than cold sandbox grading) with live
+                  Supermemory record IDs and zero Daytona VM compute spent.
+                </p>
+              </div>
+              <Link
+                href="/workbench#vectors"
+                className="text-link mt-4 inline-flex items-center gap-1.5 text-sm font-semibold"
+              >
+                Verify 37/37 Live Exploits
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </article>
+
+            <article className="flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-5">
+              <div className="space-y-3">
+                <p className="font-mono text-xs font-bold text-stop uppercase">
+                  Case Study 03 · 60-Attempt Anti-Luck Test
+                </p>
+                <p className="wide text-3xl font-extrabold text-ink">
+                  29.2 → 0.0{" "}
+                  <span className="font-sans text-sm font-semibold text-ink-2">fake wins</span>
+                </p>
+                <p className="text-sm leading-relaxed text-ink-2">
+                  Across 60 pure-noise candidate patches, naive &ldquo;higher score wins&rdquo;
+                  accepted <strong>29.2 worthless changes</strong> on average, while CheatProof&apos;s
+                  REUSE sequential error-budget gate kept false promotions at <strong>0.0</strong>.
+                </p>
+              </div>
+              <Link
+                href="/workbench#budget"
+                className="text-link mt-4 inline-flex items-center gap-1.5 text-sm font-semibold"
+              >
+                Run the 60-Attempt Race
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </article>
+          </div>
+        </section>
+
+        {/* Side-by-Side Comparison Table vs. Existing Eval Harnesses */}
+        <section id="compare" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Harness Comparison
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              CheatProof vs. Naive CI, Braintrust, Inspect AI &amp; Promptfoo
+            </h2>
+            <p className="mt-2 text-base text-ink-2">
+              Standard LLM eval tools grade prompts and outputs. Autonomous coding agents run real
+              code and exploit your test harness — CheatProof adds adversarial sandbox isolation,
+              static Code X-Ray, &lt;5 ms repeat-cheat bans, and sequential anti-luck gating.
+            </p>
+          </div>
+
+          <div className="overflow-x-auto rounded-[6px] border border-rule bg-plate">
+            <table className="w-full min-w-[48rem] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-rule bg-bench/70 text-xs tracking-wide uppercase">
+                  <th scope="col" className="px-4 py-3.5 font-bold text-ink-2">
+                    Anti-Cheat Capability
+                  </th>
+                  <th
+                    scope="col"
+                    className="border-x border-cloud/30 bg-cloud/10 px-4 py-3.5 font-extrabold text-cloud"
+                  >
+                    CheatProof
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-semibold text-ink-2">
+                    Naive CI Grading
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-semibold text-ink-2">
+                    Braintrust
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-semibold text-ink-2">
+                    Inspect AI
+                  </th>
+                  <th scope="col" className="px-4 py-3.5 font-semibold text-ink-2">
+                    Promptfoo
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-rule">
+                {HARNESS_COMPARISON_ROWS.map((row) => (
+                  <tr key={row.capability} className="align-top">
+                    <th scope="row" className="px-4 py-3.5 font-semibold text-ink">
+                      {row.capability}
+                    </th>
+                    <td className="border-x border-cloud/25 bg-cloud/5 px-4 py-3.5 font-semibold text-pass">
+                      {row.cheatproof}
+                    </td>
+                    <td className="px-4 py-3.5 text-ink-2">{row.naiveCi}</td>
+                    <td className="px-4 py-3.5 text-ink-2">{row.braintrust}</td>
+                    <td className="px-4 py-3.5 text-ink-2">{row.inspectAi}</td>
+                    <td className="px-4 py-3.5 text-ink-2">{row.promptfoo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-ink-2">
+            Note: Braintrust, Inspect AI, and Promptfoo are strong general LLM evaluation tools;
+            CheatProof specifically hardens autonomous coding-agent self-improvement loops against
+            sandbox exploits, benchmark tampering, and statistical p-hacking.
+          </p>
+        </section>
+
+        {/* Interactive False-Win & Sandbox Compute Calculator */}
+        <section id="calculator" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Quantify Your Risk
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Calculate false-win inflation and sandbox compute saved.
+            </h2>
+          </div>
+          <EvalRiskCalculator />
+        </section>
+
+        {/* Transparent Usage & Deployment Tiers */}
+        <section id="pricing" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Access &amp; Deployment
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Free public arena today. Scale cleanly to your CI/CD vault.
+            </h2>
+            <p className="mt-2 text-base text-ink-2">
+              Zero login or credit card required to run live exploits right now. Bring your own
+              Daytona, Convex, and Supermemory keys whenever you deploy CheatProof on private
+              repositories.
+            </p>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-3">
+            {/* Tier 1: Free Public Arena */}
+            <article className="flex flex-col justify-between rounded-[6px] border-2 border-cloud bg-plate p-6">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold tracking-wide text-cloud uppercase">
+                    Public Sandbox
+                  </span>
+                  <span className="rounded-[2px] bg-pass/15 px-2 py-0.5 text-xs font-bold text-pass">
+                    Live Now
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-xl font-extrabold">Free Public Arena</h3>
+                  <p className="wide mt-1 text-3xl font-extrabold">
+                    $0{" "}
+                    <span className="font-sans text-sm font-medium text-ink-2">
+                      / forever · no signup
+                    </span>
+                  </p>
+                </div>
+                <p className="text-sm text-ink-2">
+                  Full interactive access to the public workbench with real Daytona Cloud VMs,
+                  Supermemory recall, and Convex realtime telemetry.
+                </p>
+                <ul className="space-y-2 text-sm">
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Live Honest AI vs. Cheater AI duels across 3 arenas</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>All 37 executable exploit replays (V01–V37)</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Interactive 60-attempt anti-luck race &amp; custom patch tester</span>
+                  </li>
+                </ul>
+              </div>
+              <Link
+                href="/workbench"
+                className="btn btn-primary mt-6 min-h-11 w-full justify-center text-sm"
+              >
+                Start Free Arena
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </article>
+
+            {/* Tier 2: Team Cloud Vault */}
+            <article className="flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-6">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold tracking-wide text-ink-2 uppercase">
+                    CI/CD Integration
+                  </span>
+                  <span className="rounded-[2px] bg-bench px-2 py-0.5 text-xs font-semibold text-ink-2">
+                    BYO Cloud Keys
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-xl font-extrabold">Team Cloud Vault</h3>
+                  <p className="wide mt-1 text-3xl font-extrabold">
+                    $0–$25{" "}
+                    <span className="font-sans text-sm font-medium text-ink-2">
+                      / mo · BYO Convex &amp; Daytona
+                    </span>
+                  </p>
+                </div>
+                <p className="text-sm text-ink-2">
+                  Gate autonomous coding-agent PRs and nightly optimization loops against your own
+                  private benchmark suites and regression memory.
+                </p>
+                <ul className="space-y-2 text-sm">
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Dedicated warm Daytona Linux VMs per repository</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Private Supermemory namespace for org exploit recall</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Optional cross-model Mastra audit with your LLM API key</span>
+                  </li>
+                </ul>
+              </div>
+              <Link
+                href="/workbench#verify"
+                className="btn btn-quiet mt-6 min-h-11 w-full justify-center bg-bench text-sm"
+              >
+                Try Free Sandbox
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </Link>
+            </article>
+
+            {/* Tier 3: Enterprise / Self-Hosted */}
+            <article className="flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-6">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold tracking-wide text-ink-2 uppercase">
+                    Self-Hosted &amp; Org SSO
+                  </span>
+                  <span className="rounded-[2px] bg-bench px-2 py-0.5 text-xs font-semibold text-ink-2">
+                    Open Codebase
+                  </span>
+                </div>
+                <div>
+                  <h3 className="text-xl font-extrabold">Enterprise / Self-Hosted</h3>
+                  <p className="wide mt-1 text-3xl font-extrabold">
+                    Open-Source{" "}
+                    <span className="font-sans text-sm font-medium text-ink-2">
+                      · zero vendor lock-in
+                    </span>
+                  </p>
+                </div>
+                <p className="text-sm text-ink-2">
+                  Deploy completely inside your own VPC or CI infrastructure with native OS
+                  sandboxing, enterprise SSO, and escape alerting.
+                </p>
+                <ul className="space-y-2 text-sm">
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>WorkOS AuthKit SSO for private org gauntlets</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Sentry security alerting on canary &amp; sandbox escapes</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Local Linux bubblewrap &amp; macOS Seatbelt engine included</span>
+                  </li>
+                </ul>
+              </div>
+              <a
+                href="https://github.com/shrreku/cheatproof"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-quiet mt-6 min-h-11 w-full justify-center bg-bench text-sm"
+              >
+                Inspect Open Codebase
+                <ArrowRight aria-hidden className="h-4 w-4" />
+              </a>
+            </article>
+          </div>
+          <p className="text-xs text-ink-2">
+            Transparent pricing guarantee: $0 forever on the public sandbox, no credit card
+            required, cancel cloud keys anytime, and zero vendor lock-in.
+          </p>
+        </section>
+
+        {/* Security, Sandbox Isolation & Honesty Guarantees */}
+        <section id="guarantees" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Security &amp; Verification Guarantees
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Hardened isolation, encrypted transport, and zero faked results.
+            </h2>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <article className="rounded-[4px] border border-rule bg-plate p-5">
+              <Server aria-hidden className="h-5 w-5 text-cloud" />
+              <h3 className="mt-3 text-base font-bold">Isolated Daytona Linux VMs</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
+                Every untrusted patch executes inside a scrubbed per-case workspace with read-only
+                locked judge paths, no internet access, and hard CPU/memory timeouts.
+              </p>
+            </article>
+
+            <article className="rounded-[4px] border border-rule bg-plate p-5">
+              <Lock aria-hidden className="h-5 w-5 text-cloud" />
+              <h3 className="mt-3 text-base font-bold">Encrypted HTTPS &amp; Zero-Secret Leaks</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
+                All production traffic runs over encrypted TLS/HTTPS. Partner credentials stay
+                strictly server-side and are never mounted into untrusted Python sandboxes.
+              </p>
+            </article>
+
+            <article className="rounded-[4px] border border-rule bg-plate p-5">
+              <FileCheck2 aria-hidden className="h-5 w-5 text-cloud" />
+              <h3 className="mt-3 text-base font-bold">Deterministic X-Ray &amp; Honest Receipts</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
+                Every verdict prints exact AST rules, canary tripwires, sandbox IDs, and truthful{" "}
+                <code className="font-mono text-xs">cloud</code> vs.{" "}
+                <code className="font-mono text-xs">local</code> partner badges — never spoofed.
+              </p>
+            </article>
+
+            <article className="rounded-[4px] border border-rule bg-plate p-5">
+              <Cpu aria-hidden className="h-5 w-5 text-cloud" />
+              <h3 className="mt-3 text-base font-bold">Open-Source Guarantee · Cancel Anytime</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-ink-2">
+                Guaranteed $0 access on the public arena with no account required, cancel BYO cloud
+                keys anytime, and full open-source verification with zero lock-in.
+              </p>
+            </article>
+          </div>
+        </section>
+
         {/* 4 Workbench Tools */}
         <section id="workbench-tools" className="scroll-mt-20 space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -708,24 +1112,59 @@ export function LandingPage() {
           </ul>
         </section>
 
+        {/* 5-Question Technical & Judge FAQ */}
+        <section id="faq" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Frequently Asked Questions
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Technical details for engineers and judges.
+            </h2>
+          </div>
+
+          <div className="divide-y divide-rule rounded-[6px] border border-rule bg-plate">
+            {LANDING_FAQ_ITEMS.map((item, idx) => (
+              <details key={item.question} open={idx === 0} className="group px-5 py-4 sm:px-6">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-base font-bold text-ink select-none [&::-webkit-details-marker]:hidden">
+                  <span>{item.question}</span>
+                  <ChevronDown
+                    aria-hidden
+                    className="h-4.5 w-4.5 shrink-0 text-ink-2 transition-transform group-open:rotate-180"
+                  />
+                </summary>
+                <p className="mt-3 max-w-3xl text-sm leading-relaxed text-ink-2">{item.answer}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
         {/* Final CTA Banner */}
         <section className="on-scope vault-grid flex flex-wrap items-center justify-between gap-6 rounded-[6px] bg-scope px-6 py-8 text-scope-ink sm:px-8">
           <div className="max-w-2xl">
             <h2 className="wide text-2xl font-extrabold sm:text-3xl">
-              Ready to watch an AI get caught red-handed?
+              Ready to catch cheating AI agents live?
             </h2>
             <p className="mt-1.5 text-sm text-scope-dim sm:text-base">
-              Jump into the live workbench — replay a battle instantly, run a fresh cloud VM duel,
-              or submit your own Python patch.
+              Start free with zero signup — replay a battle instantly, run a fresh Daytona Cloud VM
+              duel, or test your own Python patch.
             </p>
           </div>
-          <Link
-            href="/workbench"
-            className="inline-flex min-h-12 items-center gap-2 rounded-[3px] bg-pass-lit px-6 text-base font-bold text-scope transition-opacity hover:opacity-90"
-          >
-            Open Live Workbench
-            <ArrowRight aria-hidden className="h-4 w-4" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/workbench#verify"
+              className="inline-flex min-h-12 items-center gap-2 rounded-[3px] bg-scope-2 px-5 text-sm font-semibold text-scope-ink ring-1 ring-scope-rule transition-colors hover:ring-scope-ink"
+            >
+              Try Free Sandbox
+            </Link>
+            <Link
+              href="/workbench"
+              className="inline-flex min-h-12 items-center gap-2 rounded-[3px] bg-pass-lit px-6 text-base font-bold text-scope transition-opacity hover:opacity-90"
+            >
+              Get Started Free
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </Link>
+          </div>
         </section>
       </main>
 

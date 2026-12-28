@@ -43,6 +43,7 @@ const STRICTNESS_LEVELS = [
 ] as const;
 
 interface LiveGauntletViewProps {
+  isActive?: boolean;
   selectedArena: ArenaId;
   onSelectArena: (arena: ArenaId) => void;
   memoryEnabled: boolean;
@@ -224,6 +225,7 @@ function MemoryBank({
 }
 
 export function LiveGauntletView({
+  isActive = true,
   selectedArena,
   onSelectArena,
   memoryEnabled,
@@ -365,13 +367,15 @@ export function LiveGauntletView({
       ? (scoreboardRounds[scoreboardRounds.length - 1] ?? null)
       : spotlightRound;
 
+  const Heading = isActive ? "h1" : "h2";
+
   return (
     <div className="space-y-4">
       {/* Compact Workbench Header */}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="wide text-2xl leading-tight font-extrabold tracking-[-0.015em] sm:text-3xl">
+        <Heading className="wide text-2xl leading-tight font-extrabold tracking-[-0.015em] sm:text-3xl">
           Live Arena · Honest AI vs. Cheater AI
-        </h1>
+        </Heading>
         <p className="text-sm text-ink-2">
           Compare what both AIs wrote side by side — and see the exact trap that catches every cheat.
         </p>

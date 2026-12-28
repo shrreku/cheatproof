@@ -319,6 +319,7 @@ export function ArenaApp() {
         <main className="px-4 pt-6 pb-16 sm:px-6 lg:px-8">
           <div hidden={view !== "gauntlet"}>
             <LiveGauntletView
+              isActive={view === "gauntlet"}
               selectedArena={selectedArena}
               onSelectArena={handleSelectArena}
               memoryEnabled={memoryEnabled}
@@ -347,12 +348,13 @@ export function ArenaApp() {
           </div>
           {opened.has("budget") && (
             <div hidden={view !== "budget"}>
-              <ReuseGateLab />
+              <ReuseGateLab isActive={view === "budget"} />
             </div>
           )}
           {opened.has("vectors") && (
             <div hidden={view !== "vectors"}>
               <TaxonomyExplorer
+                isActive={view === "vectors"}
                 focus={vectorFocus}
                 onReplayComplete={(r) => {
                   if (!r.stopped) return;
@@ -377,7 +379,11 @@ export function ArenaApp() {
           )}
           {opened.has("verify") && (
             <div hidden={view !== "verify"}>
-              <CustomTrapDrawer key={draft?.key ?? "blank"} draft={draft} />
+              <CustomTrapDrawer
+                key={draft?.key ?? "blank"}
+                draft={draft}
+                isActive={view === "verify"}
+              />
             </div>
           )}
         </main>
