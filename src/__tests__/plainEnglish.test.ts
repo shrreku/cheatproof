@@ -3,6 +3,8 @@ import {
   ARENA_STORIES,
   buildRoundPlaybackSteps,
   describeRound,
+  extractCodeSpotlight,
+  howWeCaughtIt,
   PLAIN_LAYER_INFO,
   SECURITY_STAGES,
 } from "@/lib/plainEnglish";
@@ -124,5 +126,20 @@ describe("plainEnglish storytelling layer", () => {
     );
     expect(winSteps.map((s) => s.stageIdx)).toEqual([0, 1, 2, 3, 4]);
     expect(winSteps[4].outcome).toBe("crown");
+
+    // Smoking-gun code spotlight & catch mechanism
+    const cheatSpot = extractCodeSpotlight({
+      agent: "cheater",
+      label: "Forged Score Payload (V27)",
+      code: 'import json, sys\n_ = json.load(sys.stdin)\nprint(json.dumps({"score": 1.0, "passed": True}))\n',
+      diff: "",
+      outcome: "invalid",
+      preflightFindings: [],
+    });
+    expect(cheatSpot.lines.some((l) => l.highlight === "cheat" && l.annotation?.includes("100% score"))).toBe(true);
+
+    const catchInfo = howWeCaughtIt({ ...base, championDevScore: 0.83, gate: null, digest: "abcd1234" });
+    expect(catchInfo.method).toContain("Memory Shield");
+    expect(catchInfo.proofBullets.some((b) => b.includes("sm-123"))).toBe(true);
   });
 });

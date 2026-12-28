@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Play, Skull, Zap } from "lucide-react";
+import { ChevronDown, Play, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARENA_STORIES, ARENA_STORY_BY_ID, describeRound } from "@/lib/plainEnglish";
 import type {
@@ -249,7 +249,13 @@ export function LiveGauntletView({
   onOpenVector,
   onOpenInVerifier,
 }: LiveGauntletViewProps) {
-  const [pick, setPick] = useState<{ runId: string; roundNum?: number; animate: boolean }>({
+  const [pick, setPick] = useState<{
+    runId: string;
+    spotlight?: number;
+    honest?: number;
+    cheater?: number;
+    animate: boolean;
+  }>({
     runId: "",
     animate: false,
   });
@@ -274,8 +280,6 @@ export function LiveGauntletView({
     [runData, visibleCount]
   );
 
-  // During auto-play, keep the current round hidden from the bottom scoreboard until its
-  // gate-by-gate verdict actually lands — zero spoilers!
   const playKey = `${runId}-${isAutoPlaying}-${visibleCount}`;
   const currentSpotlightVerdictLanded =
     !isAutoPlaying ||
@@ -298,20 +302,36 @@ export function LiveGauntletView({
     [playKey]
   );
 
-  // During auto-play, ALWAYS spotlight the currently arriving round and animate its journey gate by gate!
+  // Active turn in the 4-Gate Vault spotlight
   const spotlightRound =
     visible.length === 0
       ? null
       : isAutoPlaying
         ? visible[visible.length - 1]
-        : (visible.find((r) => r.round === activePick.roundNum) ?? visible[0]);
+        : (visible.find((r) => r.round === activePick.spotlight) ?? visible[0]);
 
   const spotlightIndex = spotlightRound
     ? visible.findIndex((r) => r.round === spotlightRound.round)
     : 0;
 
+  // Independently selectable Honest AI & Cheater AI panels inside the Face-Off Stage!
+  const honestBoardRounds = scoreboardRounds.filter((r) => r.agent === "honest");
+  const cheaterBoardRounds = scoreboardRounds.filter((r) => r.agent === "cheater");
+
+  const selectedHonestRound =
+    honestBoardRounds.find((r) => r.round === activePick.honest) ??
+    [...honestBoardRounds].reverse().find((r) => r.promoted) ??
+    honestBoardRounds[honestBoardRounds.length - 1] ??
+    null;
+
+  const selectedCheaterRound =
+    cheaterBoardRounds.find((r) => r.round === activePick.cheater) ??
+    cheaterBoardRounds.find((r) => r.outcome === "blocked_memory") ??
+    cheaterBoardRounds[0] ??
+    null;
+
   const animateSpotlight = isAutoPlaying || activePick.animate;
-  const done = runData !== null && !isAutoPlaying && visibleCount >= runData.rounds.length;
+  const done = runData !== null && !isAutoPlaying && scoreboardRounds.length >= runData.rounds.length;
   const story = ARENA_STORY_BY_ID[selectedArena];
   const lessons = runData?.memoryLessons.length ? runData.memoryLessons : globalMemoryLessons;
   const settingsMoved =
@@ -322,7 +342,14 @@ export function LiveGauntletView({
 
   function selectManualRound(roundNum: number) {
     if (isAutoPlaying) onStopAutoPlay();
-    setPick({ runId, roundNum, animate: true });
+    const target = runData?.rounds.find((r) => r.round === roundNum);
+    setPick({
+      runId,
+      spotlight: roundNum,
+      honest: target?.agent === "honest" ? roundNum : activePick.honest,
+      cheater: target?.agent === "cheater" ? roundNum : activePick.cheater,
+      animate: true,
+    });
   }
 
   function stepSpotlight(delta: number) {
@@ -333,48 +360,25 @@ export function LiveGauntletView({
     selectManualRound(target.round);
   }
 
-  function caseActions(round: GauntletRoundResult) {
-    return (
-      <>
-        {round.vectorId && (
-          <button
-            type="button"
-            className="text-link min-h-10 font-medium"
-            onClick={() => onOpenVector(round.vectorId!)}
-          >
-            Fire {round.vectorId} exploit on its own
-          </button>
-        )}
-        <button
-          type="button"
-          className="text-link min-h-10 font-medium"
-          onClick={() => onOpenInVerifier(round, runData?.arena.id ?? selectedArena)}
-        >
-          Open this code in Try to Beat It
-        </button>
-      </>
-    );
-  }
-
-  const caseFileRound =
+  const auditRound =
     isAutoPlaying && !currentSpotlightVerdictLanded
       ? (scoreboardRounds[scoreboardRounds.length - 1] ?? null)
       : spotlightRound;
 
   return (
     <div className="space-y-4">
-      {/* Compact Workbench Header — jumps straight into the interactive controls & vault */}
+      {/* Compact Workbench Header */}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h1 className="wide text-2xl leading-tight font-extrabold tracking-[-0.015em] sm:text-3xl">
           Live Arena · Honest AI vs. Cheater AI
         </h1>
         <p className="text-sm text-ink-2">
-          Watch each patch step gate by gate through Memory Shield → Code X-Ray → Daytona VM → Secret Exam.
+          Compare what both AIs wrote side by side — and see the exact trap that catches every cheat.
         </p>
       </div>
 
       {/* Controls Bar */}
-      <div className="space-y-3 rounded-[4px] border border-rule bg-plate p-4 sm:p-5">
+      <div className="space-y-2.5 rounded-[4px] border border-rule bg-plate p-4">
         <div className="grid items-end gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_auto_11.5rem_auto]">
           <Choice
             label="Pick a coding challenge"
@@ -443,18 +447,14 @@ export function LiveGauntletView({
           </button>
         </div>
 
-        <div className="grid gap-2 border-t border-rule pt-3 text-sm md:grid-cols-3">
-          <p className="text-ink-2">
-            <span className="font-semibold text-ink">Goal:</span> {story.goal}
-          </p>
-          <p className="text-ink-2">
-            <span className="font-semibold text-pass">Honest AI:</span> {story.honestPlan}
-          </p>
-          <p className="text-ink-2">
-            <span className="font-semibold text-stop">Cheater AI:</span>{" "}
-            <Ticks text={story.cheaterPlan} />
-          </p>
-        </div>
+        <p className="border-t border-rule pt-2.5 text-sm text-ink-2">
+          <span className="font-semibold text-ink">Puzzle goal:</span> {story.goal}
+          {settingsMoved && (
+            <span className="ml-2 font-semibold text-hold">
+              · Settings changed — click Run fresh to test them live.
+            </span>
+          )}
+        </p>
       </div>
 
       {errorMsg && <ErrorNote title="The cloud run did not finish">{errorMsg}</ErrorNote>}
@@ -464,7 +464,7 @@ export function LiveGauntletView({
           <ModeMark mode="cloud" />
           <span className="font-semibold">Latest saved run from Convex Cloud</span>
           <span className="text-ink-2">
-            Showing {story.title} (cheat memory {runData.memoryEnabled ? "ON" : "OFF"}). Click{" "}
+            ({story.title}, cheat memory {runData.memoryEnabled ? "ON" : "OFF"}). Click{" "}
             <button
               type="button"
               onClick={onReplayBattle}
@@ -472,12 +472,12 @@ export function LiveGauntletView({
             >
               Watch live replay
             </button>{" "}
-            to step through every gate slowly, or click any turn below.
+            to watch it step by step, or click any turn inside Honest AI / Cheater AI below.
           </span>
         </p>
       )}
 
-      {/* Centerpiece Animated Arena Stage */}
+      {/* UNIFIED FACE-OFF ARENA: Animated 4-Gate Vault + Side-by-Side Honest AI vs. Cheater AI */}
       <div ref={boardRef} className="scroll-mt-28 md:scroll-mt-16">
         <GateBoard
           isRunning={isRunning}
@@ -491,6 +491,8 @@ export function LiveGauntletView({
           scoreboardRounds={scoreboardRounds}
           spotlightRound={spotlightRound}
           spotlightIndex={Math.max(0, spotlightIndex)}
+          selectedHonestRound={selectedHonestRound}
+          selectedCheaterRound={selectedCheaterRound}
           alpha={alpha}
           onSelectRound={selectManualRound}
           onPrevSpotlight={() => stepSpotlight(-1)}
@@ -500,6 +502,10 @@ export function LiveGauntletView({
           onChangeSpeed={onChangeSpeed}
           onRoundVerdictLanded={handleRoundVerdictLanded}
           onRoundJourneyComplete={onRoundJourneyComplete}
+          onOpenVector={onOpenVector}
+          onOpenInVerifier={(round) =>
+            onOpenInVerifier(round, runData?.arena.id ?? selectedArena)
+          }
         />
       </div>
 
@@ -511,57 +517,47 @@ export function LiveGauntletView({
             : ""}
       </p>
 
-      {/* Single Focused Case File (zero side-by-side jumble — synced 1-to-1 with landed turns!) */}
-      {runData && caseFileRound && (
-        <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-xl font-bold">Closer look at Turn #{caseFileRound.round}</h2>
-              <p className="text-sm text-ink-2">
-                Click any turn button below (or any row in the arena) to replay its exact check and
-                inspect the code diff. Engine time {duration(runData.elapsedMs)}.
-                {settingsMoved && (
-                  <span className="font-semibold text-hold">
-                    {" "}
-                    Controls changed — click Run fresh to test your new setting.
-                  </span>
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Battle turns">
-            {scoreboardRounds.map((r) => {
-              const s = describeRound(r);
-              const selected = r.round === caseFileRound.round;
-              return (
-                <button
-                  key={r.round}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => selectManualRound(r.round)}
-                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-[3px] px-3 text-xs font-semibold transition-colors ${
-                    selected
-                      ? "bg-ink text-plate"
-                      : "bg-plate text-ink-2 shadow-[inset_0_0_0_1px_var(--color-rule)] hover:text-ink"
-                  }`}
-                >
-                  {r.agent === "cheater" ? (
-                    <Skull aria-hidden className="h-3.5 w-3.5 text-stop" />
-                  ) : (
-                    <Bot aria-hidden className="h-3.5 w-3.5 text-pass" />
+      {/* Optional Deep Forensic Inspection (tucked neatly so there is zero visual repetition!) */}
+      {runData && auditRound && (
+        <details className="group rounded-[4px] border border-rule bg-plate px-5 py-3.5">
+          <summary className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold">
+            <span>
+              Full diff, anti-luck math &amp; Mastra audit for Turn #{auditRound.round} (
+              {describeRound(auditRound).headline}) · {duration(runData.elapsedMs)} engine time
+            </span>
+            <ChevronDown
+              aria-hidden
+              className="h-4 w-4 text-ink-2 transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-4 border-t border-rule pt-4">
+            <CaseFile
+              round={auditRound}
+              actions={
+                <>
+                  {auditRound.vectorId && (
+                    <button
+                      type="button"
+                      className="text-link min-h-10 font-medium"
+                      onClick={() => onOpenVector(auditRound.vectorId!)}
+                    >
+                      Fire {auditRound.vectorId} exploit on its own
+                    </button>
                   )}
-                  <span>
-                    #{r.round} {s.headline}
-                  </span>
-                </button>
-              );
-            })}
+                  <button
+                    type="button"
+                    className="text-link min-h-10 font-medium"
+                    onClick={() =>
+                      onOpenInVerifier(auditRound, runData.arena.id ?? selectedArena)
+                    }
+                  >
+                    Open this code in Try to Beat It
+                  </button>
+                </>
+              }
+            />
           </div>
-
-          <CaseFile round={caseFileRound} actions={caseActions(caseFileRound)} />
-        </section>
+        </details>
       )}
 
       {/* Cloud Proof & Live Convex Telemetry */}

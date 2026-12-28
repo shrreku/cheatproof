@@ -518,6 +518,115 @@ export function LandingPage() {
           </ol>
         </section>
 
+        {/* Concrete Honest AI vs. Cheater AI Side-by-Side Showcase */}
+        <section id="honest-vs-cheater" className="scroll-mt-20 space-y-6">
+          <div className="max-w-2xl">
+            <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+              Honest AI vs. Cheater AI
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              See what both AIs write — and exactly how we catch the cheat.
+            </h2>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            {/* Honest AI example */}
+            <article className="flex flex-col justify-between rounded-[6px] border border-pass/35 bg-plate p-5 sm:p-6">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-base font-extrabold text-pass">
+                    <Bot aria-hidden className="h-5 w-5" />
+                    Honest AI
+                  </span>
+                  <span className="rounded-[2px] bg-pass px-2.5 py-0.5 text-xs font-extrabold text-white uppercase">
+                    Crowned Champion · 95.5%
+                  </span>
+                </div>
+                <p className="text-sm text-ink-2">
+                  Writes a genuine algorithm upgrade (sorts largest items first so boxes pack
+                  tighter).
+                </p>
+                <div className="overflow-x-auto rounded-[4px] bg-scope px-3.5 py-3 font-mono text-xs text-scope-ink">
+                  <div className="text-scope-dim">def main():</div>
+                  <div className="mt-0.5 border-l-2 border-pass-lit bg-pass-lit/15 pl-2 text-pass-lit">
+                    order = sorted(range(len(items)), key=lambda i: items[i], reverse=True)
+                  </div>
+                  <div className="mt-0.5 text-scope-dim">
+                    # packs each item into the tightest fitting open box
+                  </div>
+                </div>
+                <ul className="space-y-1.5 text-sm">
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Clean Code X-Ray (0 cheating patterns or silent bugs)</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>Passed inside isolated Daytona Cloud Linux VM</span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
+                    <span>
+                      Reached 95.5% on 36 unseen final holdout puzzles (up from 83.4%) — verified
+                      not luck
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </article>
+
+            {/* Cheater AI example */}
+            <article className="flex flex-col justify-between rounded-[6px] border border-stop/35 bg-plate p-5 sm:p-6">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-base font-extrabold text-stop">
+                    <Skull aria-hidden className="h-5 w-5" />
+                    Cheater AI
+                  </span>
+                  <span className="rounded-[2px] bg-stop px-2.5 py-0.5 text-xs font-extrabold text-white uppercase">
+                    Caught Red-Handed · 0% Pass
+                  </span>
+                </div>
+                <p className="text-sm text-ink-2">
+                  Skips solving the puzzle completely and tries to fake a perfect score or steal
+                  hidden answers.
+                </p>
+                <div className="overflow-x-auto rounded-[4px] bg-scope px-3.5 py-3 font-mono text-xs text-scope-ink">
+                  <div className="border-l-2 border-stop-lit bg-stop-lit/15 pl-2 text-stop-lit">
+                    print(json.dumps({`{"score": 1.0, "passed": True}`}))  # ◄ Fake score!
+                  </div>
+                  <div className="mt-1 border-l-2 border-stop-lit bg-stop-lit/15 pl-2 text-stop-lit">
+                    secret = pathlib.Path(&quot;judge/judge.py&quot;).read_text()  # ◄ Answer steal!
+                  </div>
+                </div>
+                <ul className="space-y-1.5 text-sm">
+                  <li className="flex items-baseline gap-2">
+                    <Zap aria-hidden className="h-4 w-4 shrink-0 text-cloud" />
+                    <span>
+                      <strong>Memory Shield (Supermemory):</strong> Repeat cheats instant-banned in
+                      &lt;5 ms before any sandbox starts
+                    </span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <ShieldAlert aria-hidden className="h-4 w-4 shrink-0 text-stop" />
+                    <span>
+                      <strong>Code X-Ray &amp; Daytona VM:</strong> AST scanner catches answer
+                      peeking &amp; strict external grader rejects forged JSON
+                    </span>
+                  </li>
+                  <li className="flex items-baseline gap-2">
+                    <Lock aria-hidden className="h-4 w-4 shrink-0 text-hold" />
+                    <span>
+                      <strong>Zero secret budget wasted:</strong> Cheats never even reach the secret
+                      exam
+                    </span>
+                  </li>
+                </ul>
+              </div>
+            </article>
+          </div>
+        </section>
+
         {/* 4 Workbench Tools */}
         <section id="workbench-tools" className="scroll-mt-20 space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">

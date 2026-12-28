@@ -22,6 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   buildRoundPlaybackSteps,
   describeRound,
+  extractCodeSpotlight,
   SECURITY_STAGES,
   type StageTone,
 } from "@/lib/plainEnglish";
@@ -124,28 +125,15 @@ function toneGlowClass(tone: StageTone): string {
   }
 }
 
-function codePreviewLine(code: string, diff: string): string {
-  const isCode = (s: string) => {
-    const t = s.trim();
-    return (
-      t.length > 5 &&
-      !t.startsWith('"""') &&
-      !t.startsWith("'''") &&
-      !t.startsWith("#") &&
-      !t.startsWith("import ") &&
-      !t.startsWith("from ") &&
-      t !== "def main():" &&
-      t !== 'if __name__ == "__main__":'
-    );
+function smokingGunPreview(round: GauntletRoundResult): { text: string; note?: string; isCheat: boolean } | null {
+  const spot = extractCodeSpotlight(round);
+  const flagged = spot.lines.find((l) => l.highlight) ?? spot.lines[0];
+  if (!flagged) return null;
+  return {
+    text: flagged.text.trim(),
+    note: flagged.annotation,
+    isCheat: flagged.highlight === "cheat",
   };
-  const added = diff
-    .split("\n")
-    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
-    .map((l) => l.slice(1))
-    .find(isCode);
-  if (added) return added.trim().slice(0, 96);
-  const firstCode = code.split("\n").find(isCode);
-  return (firstCode ?? "").trim().slice(0, 96);
 }
 
 export function SecurityStage({
@@ -297,7 +285,7 @@ export function SecurityStage({
     activeStepIdx === steps.length - 1 &&
     activePhaseKind === "resolved";
 
-  const previewSnippet = round ? codePreviewLine(round.code, round.diff) : "";
+  const preview = round ? smokingGunPreview(round) : null;
 
   // Current gate index that the glowing packet has reached (0..4)
   const reachedGateIdx = isRunning
@@ -441,14 +429,23 @@ export function SecurityStage({
         )}
       </div>
 
-      {/* Live submitted code line preview (shows WHAT code is currently moving through the vault) */}
-      {!isRunning && round && previewSnippet && (
-        <p className="mt-2.5 truncate font-mono text-xs text-scope-dim">
-          <span className="mr-2 font-sans font-semibold text-scope-ink/80">Submitted line:</span>
-          <code className="rounded-[2px] bg-scope-2 px-1.5 py-0.5 text-cloud-lit">
-            {previewSnippet}
+      {/* Smoking-gun submitted code line preview */}
+      {!isRunning && round && preview && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 font-mono text-xs">
+          <span className="font-sans font-semibold text-scope-dim">Key line:</span>
+          <code
+            className={`max-w-full truncate rounded-[2px] px-2 py-0.5 ${
+              preview.isCheat
+                ? "bg-stop-lit/15 text-stop-lit ring-1 ring-stop-lit/35"
+                : "bg-pass-lit/15 text-pass-lit ring-1 ring-pass-lit/35"
+            }`}
+          >
+            {preview.text}
           </code>
-        </p>
+          {preview.note && (
+            <span className="font-sans text-xs text-scope-dim">← {preview.note}</span>
+          )}
+        </div>
       )}
 
       {/* 4-Checkpoint Animated Pipeline + Champion Crown */}
