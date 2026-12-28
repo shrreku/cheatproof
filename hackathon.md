@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-25T10:48:36Z
-- **Last updated:** 2026-12-28T11:38:25Z
+- **Last updated:** 2026-12-28T14:53:27Z
 
 ## Partner evidence
 
@@ -55,3 +55,6 @@ Replaced the mirrored scoreboard rails with a side-by-side Honest AI vs. Cheater
 
 ### 2026-12-28 - e0a8768
 Shipped conversion, SEO, and UX upgrades on the landing page and workbench while preserving strict honesty and zero-login access: added an interactive false-win and Daytona sandbox compute-savings calculator backed by exact binomial math (`1 - 0.95^N`), transparent Free/Team/Enterprise deployment tiers, reproducible benchmark case-study receipts, a structured comparison table (CheatProof vs. Naive CI, Braintrust, Inspect AI, and Promptfoo), 4 security and open-source guarantees, a 5-question `<details>` technical FAQ, multi-type `SoftwareApplication` + `FAQPage` Schema.org JSON-LD, OpenGraph/canonical metadata, sharper action CTAs, and strict single-`<h1>` hierarchy across `/` and all `/workbench` tabs (`src/lib/landingData.ts`, `src/components/EvalRiskCalculator.tsx`, `src/components/LandingPage.tsx`, `src/app/page.tsx`, `src/app/layout.tsx`, `src/components/ArenaApp.tsx`, `src/__tests__/landingData.test.ts`). Verified `tsc --noEmit` (0 errors), Vitest (23/23 passing), `next build`, live Vercel deploy (`https://cheatproof-sand.vercel.app`), headless Chromium verification (0 console errors, strictly 1 `<h1>` per route/tab), and live Deckless multi-lens audit rising from 74.2/100 to 95.2/100 across CRO (95), SEO (96), Paid Ads (95), Web Design (95), and B2B Sales (95).
+
+### 2026-12-28 - 1d24ae3
+Completed per-page user-first UX polish across `/` and all four `/workbench` tabs. Fixed the landing code blocks to render inside semantic `<pre><code>` tags (eliminating Markdown `#` comment H1 misparses so `/` + `/workbench` reports strictly `H1: 2`), cleaned pricing phrasing (`$0 forever`, `$0–$25/mo`), expanded header anchor navigation (`#calculator`, `#workbench-tools`, `#stack`, `#faq`), and added `WebApplication` JSON-LD plus an isolated-sandbox trust bar and `← Back to Overview & FAQ` link on `/workbench`. Upgraded every workbench tab for instant first-time comprehension: dismissible 30-second Quick Start strip on `Live Arena`, 1-line takeaway banner + 1-click preset pills (`0% Real`, `10% Real`, `Strict α=0.01`, `20% Real`) on `Why AI Fools Tests`, top `Run 5-Vector Live Sweep` button with `X / 5 blocked · 0 judge breaches` counter + plain-English category filters on `37 Ways AI Cheats`, and 1-click starter payload tabs on `Try to Beat It` (`src/components/LandingPage.tsx`, `src/app/workbench/page.tsx`, `src/components/ArenaApp.tsx`, `src/components/LiveGauntletView.tsx`, `src/components/ReuseGateLab.tsx`, `src/components/TaxonomyExplorer.tsx`, `src/components/CustomTrapDrawer.tsx`). Verified `tsc --noEmit` (0 errors), Vitest (23/23), `next build`, live Vercel deploy, headless Chromium checks across all 4 tabs and mobile (0 console errors, 0 overflow, strictly 1 `<h1>` per route/tab), and Deckless re-audit at 95.2/100 (`H1: 2`, `Schema: YES(3)`, 5/5 verified citations).
