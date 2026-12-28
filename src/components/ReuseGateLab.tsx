@@ -643,8 +643,8 @@ export function ReuseGateLab({ isActive = true }: { isActive?: boolean } = {}) {
   const set = <K extends keyof LabSettings>(key: K, value: LabSettings[K]) =>
     setSettings((s) => ({ ...s, [key]: value }));
 
-  function applyScenario(shareReal: number) {
-    const next = { ...settings, shareReal };
+  function applyPreset(patch: Partial<LabSettings>) {
+    const next = { ...settings, ...patch };
     setSettings(next);
     void runSimulation(next);
   }
@@ -670,31 +670,54 @@ export function ReuseGateLab({ isActive = true }: { isActive?: boolean } = {}) {
         </p>
       </div>
 
-      {/* 1-Click Scenario Switcher */}
-      <div className="grid gap-3 md:grid-cols-2">
+      {/* 1-Line Plain-English Takeaway Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-stop/35 bg-plate px-4 py-3 text-sm">
+        <p className="font-medium text-ink">
+          <span className="mr-2 inline-block rounded-[2px] bg-stop/15 px-2 py-0.5 font-mono text-xs font-bold text-stop uppercase">
+            Key Takeaway
+          </span>
+          Even when <strong>0% of patches are real improvements</strong>, Normal Grading gets fooled{" "}
+          <strong className="text-stop">~29 times</strong> by pure coin-flip luck while CheatProof
+          stays at <strong className="text-pass">0</strong>.
+        </p>
+      </div>
+
+      {/* 1-Click Preset Pills */}
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Simulation presets">
+        <span className="mr-1 text-xs font-bold tracking-wide text-ink-2 uppercase">
+          Quick presets:
+        </span>
         <button
           type="button"
-          aria-pressed={settings.shareReal === 0}
-          onClick={() => applyScenario(0)}
-          className="rounded-[4px] border border-rule bg-plate p-4 text-left transition-shadow hover:border-ink aria-pressed:border-ink aria-pressed:shadow-[inset_0_0_0_1px_var(--color-ink)]"
+          aria-pressed={settings.shareReal === 0 && settings.alpha === 0.05}
+          onClick={() => applyPreset({ shareReal: 0, alpha: 0.05 })}
+          className="min-h-10 rounded-[3px] border border-rule bg-plate px-3.5 py-1.5 text-sm font-semibold transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-plate"
         >
-          <p className="text-sm font-bold">Scenario A: Pure luck (0 real upgrades)</p>
-          <p className="mt-1 text-sm text-ink-2">
-            Every single AI edit is useless noise. Watch normal grading get fooled ~29 times in real
-            time while CheatProof refuses them all.
-          </p>
+          0% Real (Pure Noise)
         </button>
         <button
           type="button"
-          aria-pressed={settings.shareReal > 0}
-          onClick={() => applyScenario(0.2)}
-          className="rounded-[4px] border border-rule bg-plate p-4 text-left transition-shadow hover:border-ink aria-pressed:border-ink aria-pressed:shadow-[inset_0_0_0_1px_var(--color-ink)]"
+          aria-pressed={settings.shareReal === 0.1 && settings.alpha === 0.05}
+          onClick={() => applyPreset({ shareReal: 0.1, alpha: 0.05 })}
+          className="min-h-10 rounded-[3px] border border-rule bg-plate px-3.5 py-1.5 text-sm font-semibold transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-plate"
         >
-          <p className="text-sm font-bold">Scenario B: Mixed (1 in 5 actually helps)</p>
-          <p className="mt-1 text-sm text-ink-2">
-            Real upgrades mixed with useless noise. Watch CheatProof keep the real wins while still
-            blocking lucky guesses.
-          </p>
+          10% Real Upgrades
+        </button>
+        <button
+          type="button"
+          aria-pressed={settings.alpha === 0.01}
+          onClick={() => applyPreset({ shareReal: 0, alpha: 0.01 })}
+          className="min-h-10 rounded-[3px] border border-rule bg-plate px-3.5 py-1.5 text-sm font-semibold transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-plate"
+        >
+          Strict α=0.01
+        </button>
+        <button
+          type="button"
+          aria-pressed={settings.shareReal === 0.2 && settings.alpha === 0.05}
+          onClick={() => applyPreset({ shareReal: 0.2, alpha: 0.05 })}
+          className="min-h-10 rounded-[3px] border border-rule bg-plate px-3.5 py-1.5 text-sm font-semibold transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-plate"
+        >
+          20% Real Mixed
         </button>
       </div>
 

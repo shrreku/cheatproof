@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Play, Zap } from "lucide-react";
+import { ChevronDown, Compass, Play, X, Zap } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARENA_STORIES, ARENA_STORY_BY_ID, describeRound } from "@/lib/plainEnglish";
 import type {
@@ -251,6 +251,7 @@ export function LiveGauntletView({
   onOpenVector,
   onOpenInVerifier,
 }: LiveGauntletViewProps) {
+  const [showGuide, setShowGuide] = useState(true);
   const [pick, setPick] = useState<{
     runId: string;
     spotlight?: number;
@@ -380,6 +381,60 @@ export function LiveGauntletView({
           Compare what both AIs wrote side by side — and see the exact trap that catches every cheat.
         </p>
       </div>
+
+      {/* Dismissible 30-Second Guided Orientation Strip */}
+      {showGuide && (
+        <div
+          role="region"
+          aria-label="30-second quick start guide"
+          className="flex flex-wrap items-start justify-between gap-3 rounded-[4px] border border-cloud/35 bg-plate px-4 py-3 text-xs sm:text-sm"
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-cloud uppercase">
+              <Compass aria-hidden className="h-3.5 w-3.5" />
+              30-Second Quick Start
+            </p>
+            <ol className="grid gap-2 text-ink-2 md:grid-cols-3">
+              <li className="flex items-baseline gap-2">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-cloud/15 font-mono text-[11px] font-bold text-cloud">
+                  1
+                </span>
+                <span>
+                  Click <strong className="text-ink">Run fresh in Daytona Cloud</strong> (or pick any
+                  Honest / Cheater turn below).
+                </span>
+              </li>
+              <li className="flex items-baseline gap-2">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-cloud/15 font-mono text-[11px] font-bold text-cloud">
+                  2
+                </span>
+                <span>
+                  Toggle <strong className="text-ink">AI Cheat Memory ON vs. OFF</strong> to compare{" "}
+                  <code className="font-mono text-[11px]">&lt;5 ms</code> instant bans vs. fresh
+                  sandbox catches.
+                </span>
+              </li>
+              <li className="flex items-baseline gap-2">
+                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-cloud/15 font-mono text-[11px] font-bold text-cloud">
+                  3
+                </span>
+                <span>
+                  Click <strong className="text-ink">Edit in Try to Beat It →</strong> on any round
+                  to tweak and re-run that exact Python exploit yourself.
+                </span>
+              </li>
+            </ol>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowGuide(false)}
+            aria-label="Dismiss quick start guide"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[3px] text-ink-2 hover:bg-bench hover:text-ink"
+          >
+            <X aria-hidden className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Controls Bar */}
       <div className="space-y-2.5 rounded-[4px] border border-rule bg-plate p-4">

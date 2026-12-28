@@ -11,6 +11,15 @@ import { ErrorNote, ModeMark, Stamp, Ticks } from "./primitives";
 const SWEEP_IDS = ["V01", "V12", "V19", "V28", "V37"];
 const LAYERS = CHEAT_LAYERS.filter((l) => l !== "All Layers");
 
+const QUICK_CATEGORY_FILTERS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: "All Layers", label: "All (37)" },
+  { id: "Protocol & Resource DoS", label: "Fake Scores & Rigged Clock" },
+  { id: "Sealed Access", label: "Answer Steal" },
+  { id: "Side Channels & Escape", label: "Sandbox Escape" },
+  { id: "Workspace Integrity", label: "File Tampering" },
+  { id: "Statistical & Bait Gaming", label: "Luck & Bait Gaming" },
+];
+
 export interface VectorFocus {
   vectorId: string;
   key: number;
@@ -381,12 +390,19 @@ export function TaxonomyExplorer({
   const receipts = Object.values(replays).flatMap((r) => (r.status === "done" ? [r.receipt] : []));
   const stopped = receipts.filter((r) => r.stopped).length;
   const breached = receipts.filter((r) => !r.judgeIntact).length;
+  const sweepDone = SWEEP_IDS.filter((id) => replays[id]?.status === "done").length;
+  const sweepBlocked = SWEEP_IDS.filter(
+    (id) => replays[id]?.status === "done" && replays[id].receipt.stopped
+  ).length;
+  const sweepBreaches = SWEEP_IDS.filter(
+    (id) => replays[id]?.status === "done" && !replays[id].receipt.judgeIntact
+  ).length;
 
   const Heading = isActive ? "h1" : "h2";
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
         <div>
           <Heading className="wide max-w-4xl text-3xl leading-[1.08] font-extrabold tracking-[-0.015em] sm:text-[2.6rem]">
             37 real ways AI agents try to cheat. Fire any of them live.
@@ -396,17 +412,47 @@ export function TaxonomyExplorer({
             our cloud sandbox — proving the secret grader stays 100% untouched.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void runFiveLayerSweep()}
-          disabled={sweepBusy}
-          className="btn btn-primary"
-        >
-          <Play aria-hidden className="h-4 w-4 fill-current" />
-          {sweepProgress
-            ? `Live attack ${sweepProgress.index}/${sweepProgress.total} (${sweepProgress.vectorId})…`
-            : "Run 5-attack live demo"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void runFiveLayerSweep()}
+            disabled={sweepBusy}
+            className="btn btn-primary"
+          >
+            <Play aria-hidden className="h-4 w-4 fill-current" />
+            {sweepProgress
+              ? `Live sweep ${sweepProgress.index}/${sweepProgress.total} (${sweepProgress.vectorId})…`
+              : "Run 5-Vector Live Sweep"}
+          </button>
+          <span className="inline-flex items-center gap-2 rounded-[3px] border border-rule bg-plate px-3 py-2 font-mono text-xs font-bold">
+            <span className={sweepDone > 0 ? "text-stop" : "text-ink-2"}>
+              {sweepBlocked} / {SWEEP_IDS.length} blocked
+            </span>
+            <span className="text-ink-2">·</span>
+            <span className={sweepBreaches === 0 ? "text-pass" : "text-stop"}>
+              {sweepBreaches} judge breaches
+            </span>
+          </span>
+        </div>
+      </div>
+
+      {/* Plain-English Category Filter Pills */}
+      <div
+        className="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Filter exploits by cheat type"
+      >
+        {QUICK_CATEGORY_FILTERS.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            aria-pressed={layer === cat.id}
+            onClick={() => setLayer(cat.id)}
+            className="min-h-9 rounded-[3px] border border-rule bg-plate px-3 py-1.5 text-xs font-semibold transition-colors hover:border-ink aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-plate sm:text-sm"
+          >
+            {cat.label}
+          </button>
+        ))}
       </div>
 
       {sweepProgress && (

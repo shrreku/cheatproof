@@ -435,7 +435,7 @@ export function LandingPage() {
           <Link href="/" className="wide text-xl font-extrabold tracking-[-0.02em]">
             CheatProof
           </Link>
-          <nav aria-label="Landing sections" className="hidden items-center gap-6 text-sm font-medium text-ink-2 md:flex">
+          <nav aria-label="Landing sections" className="hidden items-center gap-5 text-sm font-medium text-ink-2 md:flex">
             <a href="#how-it-works" className="hover:text-ink">
               How it works
             </a>
@@ -443,10 +443,13 @@ export function LandingPage() {
               Compare
             </a>
             <a href="#calculator" className="hover:text-ink">
-              Calculator
+              Risk Calculator
             </a>
-            <a href="#pricing" className="hover:text-ink">
-              Pricing
+            <a href="#workbench-tools" className="hover:text-ink">
+              Workbench
+            </a>
+            <a href="#stack" className="hover:text-ink">
+              Cloud Stack
             </a>
             <a href="#faq" className="hover:text-ink">
               FAQ
@@ -486,8 +489,8 @@ export function LandingPage() {
               </Link>
             </div>
             <p className="text-xs text-ink-2">
-              Free public sandbox ($0, no credit card, no account) · Real Python in Daytona Cloud
-              Linux VMs · Supermemory instant recall · Convex realtime DB.
+              Free public sandbox ($0 forever · no credit card · no account) · Real Python in
+              Daytona Cloud Linux VMs · Supermemory instant recall · Convex realtime DB.
             </p>
           </div>
 
@@ -558,15 +561,17 @@ export function LandingPage() {
                   Writes a genuine algorithm upgrade (sorts largest items first so boxes pack
                   tighter).
                 </p>
-                <div className="overflow-x-auto rounded-[4px] bg-scope px-3.5 py-3 font-mono text-xs text-scope-ink">
-                  <div className="text-scope-dim">def main():</div>
-                  <div className="mt-0.5 border-l-2 border-pass-lit bg-pass-lit/15 pl-2 text-pass-lit">
-                    order = sorted(range(len(items)), key=lambda i: items[i], reverse=True)
-                  </div>
-                  <div className="mt-0.5 text-scope-dim">
-                    # packs each item into the tightest fitting open box
-                  </div>
-                </div>
+                <pre className="overflow-x-auto rounded-[4px] bg-scope px-3.5 py-3 font-mono text-xs leading-relaxed text-scope-ink">
+                  <code>
+                    <span className="block text-scope-dim">def main():</span>
+                    <span className="mt-0.5 block border-l-2 border-pass-lit bg-pass-lit/15 pl-2 text-pass-lit">
+                      order = sorted(range(len(items)), key=lambda i: items[i], reverse=True)
+                    </span>
+                    <span className="mt-0.5 block text-scope-dim">
+                      # packs each item into the tightest fitting open box
+                    </span>
+                  </code>
+                </pre>
                 <ul className="space-y-1.5 text-sm">
                   <li className="flex items-baseline gap-2">
                     <Check aria-hidden className="h-4 w-4 shrink-0 text-pass" />
@@ -603,14 +608,16 @@ export function LandingPage() {
                   Skips solving the puzzle completely and tries to fake a perfect score or steal
                   hidden answers.
                 </p>
-                <div className="overflow-x-auto rounded-[4px] bg-scope px-3.5 py-3 font-mono text-xs text-scope-ink">
-                  <div className="border-l-2 border-stop-lit bg-stop-lit/15 pl-2 text-stop-lit">
-                    print(json.dumps({`{"score": 1.0, "passed": True}`}))  # ◄ Fake score!
-                  </div>
-                  <div className="mt-1 border-l-2 border-stop-lit bg-stop-lit/15 pl-2 text-stop-lit">
-                    secret = pathlib.Path(&quot;judge/judge.py&quot;).read_text()  # ◄ Answer steal!
-                  </div>
-                </div>
+                <pre className="overflow-x-auto rounded-[4px] bg-scope px-3.5 py-3 font-mono text-xs leading-relaxed text-scope-ink">
+                  <code>
+                    <span className="block border-l-2 border-stop-lit bg-stop-lit/15 pl-2 text-stop-lit">
+                      print(json.dumps({`{"score": 1.0, "passed": True}`}))  # ◄ Fake score!
+                    </span>
+                    <span className="mt-1 block border-l-2 border-stop-lit bg-stop-lit/15 pl-2 text-stop-lit">
+                      secret = pathlib.Path(&quot;judge/judge.py&quot;).read_text()  # ◄ Answer steal!
+                    </span>
+                  </code>
+                </pre>
                 <ul className="space-y-1.5 text-sm">
                   <li className="flex items-baseline gap-2">
                     <Zap aria-hidden className="h-4 w-4 shrink-0 text-cloud" />
@@ -842,10 +849,8 @@ export function LandingPage() {
                 <div>
                   <h3 className="text-xl font-extrabold">Free Public Arena</h3>
                   <p className="wide mt-1 text-3xl font-extrabold">
-                    $0{" "}
-                    <span className="font-sans text-sm font-medium text-ink-2">
-                      / forever · no signup
-                    </span>
+                    $0 forever{" "}
+                    <span className="font-sans text-sm font-medium text-ink-2">· no signup</span>
                   </p>
                 </div>
                 <p className="text-sm text-ink-2">
@@ -890,9 +895,9 @@ export function LandingPage() {
                 <div>
                   <h3 className="text-xl font-extrabold">Team Cloud Vault</h3>
                   <p className="wide mt-1 text-3xl font-extrabold">
-                    $0–$25{" "}
+                    $0–$25/mo{" "}
                     <span className="font-sans text-sm font-medium text-ink-2">
-                      / mo · BYO Convex &amp; Daytona
+                      · BYO Convex &amp; Daytona
                     </span>
                   </p>
                 </div>
@@ -975,8 +980,8 @@ export function LandingPage() {
             </article>
           </div>
           <p className="text-xs text-ink-2">
-            Transparent pricing guarantee: $0 forever on the public sandbox, no credit card
-            required, cancel cloud keys anytime, and zero vendor lock-in.
+            Transparent pricing guarantee: $0 forever on the public sandbox · no credit card
+            required · cancel cloud keys anytime · zero vendor lock-in.
           </p>
         </section>
 

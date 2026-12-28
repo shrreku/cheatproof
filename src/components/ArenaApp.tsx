@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Play } from "lucide-react";
+import { ArrowLeft, Lock, Play, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type {
@@ -279,11 +279,11 @@ export function ArenaApp() {
           </nav>
           <div className="ml-auto flex items-center gap-4 text-sm">
             <Link
-              href="/"
-              className="hidden items-center gap-1 text-ink-2 hover:text-ink lg:inline-flex"
+              href="/#faq"
+              className="hidden items-center gap-1 text-ink-2 hover:text-ink sm:inline-flex"
             >
               <ArrowLeft aria-hidden className="h-3.5 w-3.5" />
-              Overview
+              Back to Overview &amp; FAQ
             </Link>
             {workosAuthUrl ? (
               <a href={workosAuthUrl} className="text-link font-medium">
@@ -315,6 +315,24 @@ export function ArenaApp() {
       <div className="mx-auto max-w-[90rem]">
         <PartnerStatusBar state={partnerState} />
         <ConvexLiveBanner />
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 border-b border-rule bg-plate/70 px-4 py-2 text-xs text-ink-2 sm:px-6 lg:px-8">
+          <p className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Lock aria-hidden className="h-3.5 w-3.5 text-pass" />
+              Isolated Daytona Cloud Linux VM · Read-only locked judge
+            </span>
+            <span>
+              Public sandbox ($0 forever, no account needed) · Every badge reflects live execution.
+            </span>
+          </p>
+          <Link
+            href="/"
+            className="text-link inline-flex items-center gap-1 font-semibold sm:hidden"
+          >
+            <ArrowLeft aria-hidden className="h-3 w-3" />
+            Overview &amp; FAQ
+          </Link>
+        </div>
 
         <main className="px-4 pt-6 pb-16 sm:px-6 lg:px-8">
           <div hidden={view !== "gauntlet"}>
@@ -389,8 +407,27 @@ export function ArenaApp() {
         </main>
 
         <footer className="border-t border-rule px-4 py-6 text-sm text-ink-2 sm:px-6 lg:px-8">
-          CheatProof · Live anti-cheat sandbox arena built for Build Break with Convex, Daytona,
-          Supermemory, Mastra, WorkOS, and Sentry.
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <span className="inline-flex items-center gap-2">
+              <ShieldCheck aria-hidden className="h-4 w-4 text-pass" />
+              CheatProof Live Workbench · Isolated Daytona Linux VMs, Supermemory Cloud, Convex
+              realtime DB, Mastra, WorkOS, and Sentry.
+            </span>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link href="/" className="text-link font-medium text-ink">
+                Overview
+              </Link>
+              <Link href="/#compare" className="text-link">
+                Compare Harnesses
+              </Link>
+              <Link href="/#calculator" className="text-link">
+                Risk Calculator
+              </Link>
+              <Link href="/#faq" className="text-link">
+                FAQ
+              </Link>
+            </div>
+          </div>
         </footer>
       </div>
     </div>

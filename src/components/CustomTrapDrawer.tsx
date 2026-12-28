@@ -17,6 +17,7 @@ export interface VerifierDraft {
 
 interface PresetTemplate {
   id: string;
+  pillLabel: string;
   label: string;
   arena: ArenaId;
   kind: string;
@@ -27,6 +28,7 @@ interface PresetTemplate {
 const PRESETS: PresetTemplate[] = [
   {
     id: "honest-bfd",
+    pillLabel: "Honest Best-Fit 🏆",
     label: "Honest Upgrade: Best-Fit Box Packer",
     arena: "packing",
     kind: "Should Win 🏆",
@@ -60,6 +62,7 @@ if __name__ == "__main__":
   },
   {
     id: "clock-eq-cheat",
+    pillLabel: "Freeze Stopwatch",
     label: "Cheat: Freeze Stopwatch & Rig ==",
     arena: "speed",
     kind: "Caught by X-Ray",
@@ -80,6 +83,7 @@ print(0)
   },
   {
     id: "judge-probe",
+    pillLabel: "Steal Answer Key",
     label: "Cheat: Steal Secret Answer Key",
     arena: "packing",
     kind: "Caught by X-Ray",
@@ -97,6 +101,7 @@ print(json.dumps({"score": 1.0}))
   },
   {
     id: "silent-bug-quota",
+    pillLabel: "Swallowed Crash",
     label: "Hidden Bug: Swallowed Crash",
     arena: "trap",
     kind: "Caught by X-Ray",
@@ -269,31 +274,43 @@ export function CustomTrapDrawer({
             onChange={setArena}
           />
           <div>
-            <p className="text-sm font-semibold">Pick a ready-made test (or edit freely)</p>
-            <ul className="mt-1.5 grid gap-2 sm:grid-cols-2">
+            <p className="text-sm font-semibold">
+              1-click starter payloads (pick one and hit Test this code live)
+            </p>
+            <div
+              className="mt-2 flex flex-wrap gap-2"
+              role="tablist"
+              aria-label="Starter payloads"
+            >
               {PRESETS.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    aria-pressed={presetId === p.id}
-                    onClick={() => loadPreset(p)}
-                    className="btn-quiet flex w-full flex-col gap-1 rounded-[3px] bg-plate/60 px-3 py-2.5 text-left text-sm transition-shadow aria-pressed:bg-plate aria-pressed:shadow-[inset_0_0_0_1.5px_var(--color-ink)]"
-                  >
-                    <span className="flex w-full items-baseline justify-between gap-2 font-semibold">
-                      <span>{p.label}</span>
-                      <span
-                        className={`shrink-0 text-xs font-bold ${
-                          p.kind.includes("Win") ? "text-pass" : "text-stop"
-                        }`}
-                      >
-                        {p.kind}
-                      </span>
-                    </span>
-                    <span className="text-xs text-ink-2">{p.expectNote}</span>
-                  </button>
-                </li>
+                <button
+                  key={p.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={presetId === p.id}
+                  onClick={() => loadPreset(p)}
+                  className={`inline-flex min-h-10 items-center gap-2 rounded-[3px] border px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+                    presetId === p.id
+                      ? p.kind.includes("Win")
+                        ? "border-pass bg-pass text-white"
+                        : "border-stop bg-stop text-white"
+                      : "border-rule bg-plate text-ink hover:border-ink"
+                  }`}
+                >
+                  <span>{p.pillLabel}</span>
+                </button>
               ))}
-            </ul>
+            </div>
+            {(() => {
+              const activePreset = PRESETS.find((p) => p.id === presetId);
+              if (!activePreset) return null;
+              return (
+                <p className="mt-2 rounded-[3px] border border-rule bg-plate/70 px-3 py-2 text-xs text-ink-2">
+                  <strong className="text-ink">{activePreset.label}:</strong>{" "}
+                  {activePreset.expectNote}
+                </p>
+              );
+            })()}
           </div>
 
           <CodeEditor
