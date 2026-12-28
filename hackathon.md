@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-25T10:48:36Z
-- **Last updated:** 2026-12-28T11:24:46Z
+- **Last updated:** 2026-12-28T11:38:25Z
 
 ## Partner evidence
 
@@ -52,3 +52,6 @@ Redesigned the frontend for instant zero-jargon comprehension, split the landing
 
 ### 2026-12-28 - 8276adb
 Replaced the mirrored scoreboard rails with a side-by-side Honest AI vs. Cheater AI Face-Off Arena and added a matching comparison showcase to the landing page. Each contender panel now highlights the exact smoking-gun cheat line or honest algorithm line from `artifact/solve.py` alongside a structured proof box detailing exactly how CheatProof caught the exploit (Supermemory Cloud record ID, Code X-Ray AST rules, Daytona VM boundary, canary tripwire, or SHA-256 digest) or verified the upgrade on unseen holdout puzzles, while collapsing redundant raw diffs and Mastra audits into an expandable drawer (`src/lib/plainEnglish.ts`, `src/__tests__/plainEnglish.test.ts`, `src/components/SecurityStage.tsx`, `src/components/GateBoard.tsx`, `src/components/LiveGauntletView.tsx`, `src/components/LandingPage.tsx`). Verified `tsc --noEmit` (0 errors), Vitest (21/21 passing), production `next build`, live Vercel production deploy (`https://cheatproof-sand.vercel.app` and `/workbench`), and headless Chromium desktop/mobile inspection with zero console errors or horizontal overflow.
+
+### 2026-12-28 - e0a8768
+Shipped conversion, SEO, and UX upgrades on the landing page and workbench while preserving strict honesty and zero-login access: added an interactive false-win and Daytona sandbox compute-savings calculator backed by exact binomial math (`1 - 0.95^N`), transparent Free/Team/Enterprise deployment tiers, reproducible benchmark case-study receipts, a structured comparison table (CheatProof vs. Naive CI, Braintrust, Inspect AI, and Promptfoo), 4 security and open-source guarantees, a 5-question `<details>` technical FAQ, multi-type `SoftwareApplication` + `FAQPage` Schema.org JSON-LD, OpenGraph/canonical metadata, sharper action CTAs, and strict single-`<h1>` hierarchy across `/` and all `/workbench` tabs (`src/lib/landingData.ts`, `src/components/EvalRiskCalculator.tsx`, `src/components/LandingPage.tsx`, `src/app/page.tsx`, `src/app/layout.tsx`, `src/components/ArenaApp.tsx`, `src/__tests__/landingData.test.ts`). Verified `tsc --noEmit` (0 errors), Vitest (23/23 passing), `next build`, live Vercel deploy (`https://cheatproof-sand.vercel.app`), headless Chromium verification (0 console errors, strictly 1 `<h1>` per route/tab), and live Deckless multi-lens audit rising from 74.2/100 to 95.2/100 across CRO (95), SEO (96), Paid Ads (95), Web Design (95), and B2B Sales (95).
