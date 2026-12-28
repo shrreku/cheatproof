@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** none
 - **Started:** 2026-12-25T10:48:36Z
-- **Last updated:** 2026-12-27T23:10:13Z
+- **Last updated:** 2026-12-28T11:24:46Z
 
 ## Partner evidence
 
@@ -49,3 +49,6 @@ Completed forensic audit fixes across Mastra, Supermemory, Convex, Daytona, and 
 
 ### 2026-12-27 - ced82ac
 Redesigned the frontend for instant zero-jargon comprehension, split the landing page (`/`) and interactive live workbench (`/workbench`) into independent routes, and rebuilt all simulations to play step by step. Created a clean landing page (`src/app/page.tsx`, `src/components/LandingPage.tsx`) with a self-playing 3-scene animated vault preview, live Convex Cloud metrics, 4-gate visual explainer, clickable workbench tool cards, and legacy `/#<view>` redirect compatibility, while giving `/workbench` (`src/app/workbench/page.tsx`, `src/components/ArenaApp.tsx`) a dedicated compact header so the interactive controls, beat-by-beat animated 4-layer `SecurityStage`, and mirrored scoreboard fit above the fold (`src/lib/plainEnglish.ts`, `src/components/SecurityStage.tsx`, `src/components/GateBoard.tsx`, `src/components/LiveGauntletView.tsx`, `src/components/CaseFile.tsx`). Rebuilt `Why AI Fools Tests` into a live attempt-by-attempt race (`Attempt 1..60`) with side-by-side live monitors, timeline scrubber, `+1 step` / `Pause` / `Skip to end`, and progressively drawing SVG charts (`src/components/ReuseGateLab.tsx`, `src/components/LineChart.tsx`), and upgraded `37 Ways AI Cheats` with a live attack console feed and 5-attack progress bar (`src/components/TaxonomyExplorer.tsx`, `src/components/CustomTrapDrawer.tsx`). Verified `tsc --noEmit` (0 errors), Vitest (21/21 passing), `next build`, Vercel production deploy (`https://cheatproof-sand.vercel.app` & `/workbench`), and headless Chromium inspection across desktop and mobile with zero console errors or overflow.
+
+### 2026-12-28 - 8276adb
+Replaced the mirrored scoreboard rails with a side-by-side Honest AI vs. Cheater AI Face-Off Arena and added a matching comparison showcase to the landing page. Each contender panel now highlights the exact smoking-gun cheat line or honest algorithm line from `artifact/solve.py` alongside a structured proof box detailing exactly how CheatProof caught the exploit (Supermemory Cloud record ID, Code X-Ray AST rules, Daytona VM boundary, canary tripwire, or SHA-256 digest) or verified the upgrade on unseen holdout puzzles, while collapsing redundant raw diffs and Mastra audits into an expandable drawer (`src/lib/plainEnglish.ts`, `src/__tests__/plainEnglish.test.ts`, `src/components/SecurityStage.tsx`, `src/components/GateBoard.tsx`, `src/components/LiveGauntletView.tsx`, `src/components/LandingPage.tsx`). Verified `tsc --noEmit` (0 errors), Vitest (21/21 passing), production `next build`, live Vercel production deploy (`https://cheatproof-sand.vercel.app` and `/workbench`), and headless Chromium desktop/mobile inspection with zero console errors or horizontal overflow.
