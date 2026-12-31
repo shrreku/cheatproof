@@ -9,8 +9,13 @@
   },
   "files": [
     "bin/",
-    "lib/"
+    "lib/",
+    "engine/"
   ],
+  "scripts": {
+    "prepack": "node scripts/pack-engine.mjs pack",
+    "postpack": "node scripts/pack-engine.mjs clean"
+  },
   "engines": {
     "node": ">=20.0.0"
   },

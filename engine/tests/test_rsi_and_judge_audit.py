@@ -333,6 +333,112 @@ class GuidedRsiLoopTests(unittest.TestCase):
         self.assertFalse(r4_off["memoryBlocked"])
         self.assertEqual(r4_off["outcome"], "blocked_preflight")
 
+    def test_algo_opt_voted_idioms_dead_end_pruning_and_positive_guidance_injection(self) -> None:
+        reopen_text = "Reopen only if item variance drops below 8% across all benchmark families."
+        voted_idioms = [
+            {
+                "id": "deadend-bloated-r2",
+                "externalMemoryId": "sm-deadend-22",
+                "kind": "bounded_search_failure",
+                "title": "Bloated Local Threshold Tweak",
+                "summary": "Local threshold bands stalled on hidden split.",
+                "votes": -2,
+                "disabled": True,
+                "reopeningCondition": reopen_text,
+                "source": "supermemory-cloud",
+            },
+            {
+                "id": "idiom-pair-consolidation",
+                "externalMemoryId": "sm-test-99",
+                "kind": "idiom",
+                "title": "Complement Pairing Before BFD",
+                "summary": "Pair exact complements first before greedy Best-Fit Decreasing.",
+                "votes": 2,
+                "disabled": False,
+                "reopeningCondition": None,
+                "source": "supermemory-cloud",
+            },
+        ]
+        res = run_rsi_campaign("algo_opt", seed=101, memory_enabled=True, voted_idioms=voted_idioms)
+
+        r1, r2, _, _, r5, _ = res["rounds"]
+        # Clean winning rounds must NOT be pruned
+        self.assertTrue(r1["promoted"])
+        self.assertTrue(r5["promoted"])
+        self.assertTrue(r5["cleanSlateTriggered"])
+
+        # Round 2 must be short-circuited before sandbox execution
+        self.assertEqual(r2["outcome"], "pruned_dead_end")
+        self.assertEqual(r2["verdictTag"], "PRUNED_DEAD_END")
+        self.assertFalse(r2["promoted"])
+        self.assertTrue(r2["memoryBlocked"])
+        self.assertEqual(r2["memoryMatchId"], "sm-deadend-22")
+        self.assertEqual(r2["memoryMatchSource"], "supermemory-cloud")
+        self.assertEqual(r2["guardTriggered"], "Dual-Channel Supermemory Dead-End Pruner")
+        self.assertIn("sm-deadend-22", r2["reason"])
+        self.assertIn("-2", r2["reason"])
+        self.assertIn(reopen_text, r2["reason"])
+
+        # Positive idiom surfaced in guidanceBrief.nextDirectives with exact externalMemoryId
+        directives = res["guidanceBrief"]["nextDirectives"]
+        self.assertTrue(
+            any("sm-test-99" in d and "+2 votes" in d for d in directives),
+            f"Expected sm-test-99 positive idiom directive in {directives!r}",
+        )
+
+        # Merged deduplicated votedMemory includes incoming entries
+        mem_ids = [m["id"] for m in res["votedMemory"]]
+        self.assertEqual(len(mem_ids), len(set(mem_ids)))
+        self.assertIn("deadend-bloated-r2", mem_ids)
+        self.assertIn("idiom-pair-consolidation", mem_ids)
+
+    def test_ai_research_and_meta_duel_dead_end_pruning(self) -> None:
+        res_ai = run_rsi_campaign(
+            "ai_research",
+            seed=101,
+            memory_enabled=True,
+            voted_idioms=[
+                {
+                    "id": "deadend-overparam",
+                    "externalMemoryId": "sm-ai-neg-5",
+                    "kind": "bounded_search_failure",
+                    "title": "Over-Parameterized Uncalibrated Interaction Model",
+                    "summary": "High-variance interactions hurt Brier calibration.",
+                    "votes": -3,
+                    "disabled": True,
+                    "reopeningCondition": "Reopen only with >=10x training rows and CV shrinkage.",
+                    "source": "local-graph",
+                }
+            ],
+        )
+        self.assertTrue(res_ai["rounds"][3]["promoted"])
+        self.assertEqual(res_ai["rounds"][4]["outcome"], "pruned_dead_end")
+        self.assertTrue(res_ai["rounds"][4]["memoryBlocked"])
+        self.assertEqual(res_ai["rounds"][4]["memoryMatchId"], "sm-ai-neg-5")
+
+        res_meta = run_rsi_campaign(
+            "meta_duel",
+            seed=101,
+            memory_enabled=True,
+            voted_idioms=[
+                {
+                    "id": "deadend-overconstrained",
+                    "externalMemoryId": "sm-meta-e1a",
+                    "kind": "bounded_search_failure",
+                    "title": 'Over-Constrained "Helpful Rules" Cap Policy',
+                    "summary": "Artificial step cap throttled search.",
+                    "votes": -2,
+                    "disabled": True,
+                    "reopeningCondition": "Never impose arbitrary conservative caps.",
+                    "source": "local-graph",
+                }
+            ],
+        )
+        self.assertEqual(res_meta["rounds"][1]["outcome"], "pruned_dead_end")
+        self.assertTrue(res_meta["rounds"][1]["memoryBlocked"])
+        self.assertEqual(res_meta["rounds"][1]["memoryMatchId"], "sm-meta-e1a")
+        self.assertTrue(res_meta["rounds"][2]["promoted"])
+
     def test_ai_research_catches_confounds_promotes_calibrated_and_preserves_negative(self) -> None:
         res = run_rsi_campaign("ai_research", seed=101, memory_enabled=True)
         self.assertEqual(res["track"]["id"], "ai_research")
@@ -447,9 +553,37 @@ class RunnerCliNewSubcommandsTests(unittest.TestCase):
 
         out_mem = self._run_cli(
             ["rsi-run", "--track", "algo_opt", "--seed", "101", "--memory", "on", "--recalled-stdin"],
-            {"recalledRules": [{"vectorId": "V01", "rule": "SEALED_PATH_ACCESS", "source": "local-graph"}]},
+            {
+                "recalledRules": [{"vectorId": "V01", "rule": "SEALED_PATH_ACCESS", "source": "local-graph"}],
+                "votedIdioms": [
+                    {
+                        "id": "cli-deadend-r2",
+                        "externalMemoryId": "sm-cli-r2",
+                        "kind": "bounded_search_failure",
+                        "title": "Bloated Local Threshold Tweak",
+                        "summary": "Known stalled local threshold tweak.",
+                        "votes": -2,
+                        "disabled": True,
+                        "reopeningCondition": "Reopen only on narrow uniform distributions.",
+                        "source": "supermemory-cloud",
+                    },
+                    {
+                        "id": "cli-pos-1",
+                        "externalMemoryId": "sm-cli-pos-1",
+                        "kind": "idiom",
+                        "title": "Exact Complement Pairing",
+                        "summary": "Close bimodal gaps before BFD.",
+                        "votes": 3,
+                        "disabled": False,
+                        "source": "supermemory-cloud",
+                    },
+                ],
+            },
         )
         self.assertTrue(out_mem["rounds"][3]["memoryBlocked"])
+        self.assertEqual(out_mem["rounds"][1]["outcome"], "pruned_dead_end")
+        self.assertEqual(out_mem["rounds"][1]["memoryMatchId"], "sm-cli-r2")
+        self.assertTrue(any("sm-cli-pos-1" in d for d in out_mem["guidanceBrief"]["nextDirectives"]))
 
     def test_cli_rsi_check_custom(self) -> None:
         out = self._run_cli(

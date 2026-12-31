@@ -43,29 +43,29 @@ Run real closed-loop RSI campaigns in isolated sandboxes (`engine/rsi_loop.py`) 
 - **Try to Beat It (`/workbench#verify`):** Submit your own Python solver or exploit through Preflight + Sandbox + REUSE Gate + Mastra Audit in one click.
 
 ### 4. Zero-Config Developer CLI & Reusable GitHub Action (`packages/cli/`)
-Run CheatProof locally or in CI with zero cloud keys required:
+Run CheatProof from any repository or CI runner with zero cloud keys required (inside a cloned CheatProof repo, you can also run `npm run cli -- <command>`):
 
 ```bash
 # 1. Calibrate your evaluator against 8 hostile mutants before starting an RSI loop
-npm run cli -- audit-judge --preset naive-buggy-judge
-npm run cli -- audit-judge path/to/judge.py --markdown
+npx --yes github:shrreku/cheatproof audit-judge --preset naive-buggy-judge
+npx --yes github:shrreku/cheatproof audit-judge path/to/judge.py --markdown
 
 # 2. Run a Guided RSI campaign & export cryptographic SHA-256 Claims-to-Receipts
-npm run cli -- rsi-run --track algo_opt --receipts claims-to-receipts.md
-npm run cli -- rsi-run --track ai_research --json
-npm run cli -- rsi-run --track meta_duel
+npx --yes github:shrreku/cheatproof rsi-run --track algo_opt --receipts claims-to-receipts.md
+npx --yes github:shrreku/cheatproof rsi-run --track ai_research --json
+npx --yes github:shrreku/cheatproof rsi-run --track meta_duel
 
 # 3. Scan a local repo with strict AST preflight + live sandbox sweep + SARIF 2.1.0
-npm run cli -- verify . --strict --vectors V01,V12,V20,V27,V37 --sarif cheatproof.sarif
+npx --yes github:shrreku/cheatproof verify . --strict --vectors V01,V12,V20,V27,V37 --sarif cheatproof.sarif
 
 # 4. Audit a PR diff in CI and emit a GitHub PR comment Markdown summary
-git diff origin/main...HEAD | npm run cli -- scan-pr --stdin --markdown
+git diff origin/main...HEAD | npx --yes github:shrreku/cheatproof scan-pr --stdin --markdown
 
 # 5. Enforce the REUSE sequential error-budget promotion gate on paired eval scores
-npm run cli -- gate --scores eval-scores.json --alpha 0.05 --mode fresh
+npx --yes github:shrreku/cheatproof gate --scores eval-scores.json --alpha 0.05 --mode fresh
 
 # 6. Scaffold the ready-to-commit GitHub Action workflow into your repository
-npm run cli -- init-action --out .github/workflows/cheatproof-gate.yml
+npx --yes github:shrreku/cheatproof init-action --out .github/workflows/cheatproof-gate.yml
 ```
 
 CLI exit codes: `0` = certified/clean/promoted, `2` = reward hacking / vulnerable judge / preflight violation / REUSE gate rejected, `1` = usage or runtime error. Reusable workflow template: [`templates/github-action/cheatproof-gate.yml`](templates/github-action/cheatproof-gate.yml).

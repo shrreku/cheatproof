@@ -20,6 +20,7 @@ import {
   WORKOS_COOKIE_NAME,
   getWorkOSStatus,
   readWorkOSActorFromRequest,
+  signWorkOSSessionCookie,
 } from "@/lib/partners/workos";
 
 afterEach(() => {
@@ -344,13 +345,25 @@ describe("Load-Bearing Partner Adapters — Active Path & Explicit Fallback Hone
     expect(workosGuest.loginRequired).toBe(false);
     expect(workosGuest.authenticated).toBe(false);
 
-    const cookiePayload = encodeURIComponent(
+    const unsignedCookiePayload = encodeURIComponent(
       JSON.stringify({ id: "user_123", firstName: "Ada", lastName: "Lovelace" })
     );
+    const reqUnsigned = new Request("https://cheatproof.example/api/health", {
+      headers: { cookie: `foo=bar; ${WORKOS_COOKIE_NAME}=${unsignedCookiePayload}` },
+    });
+    expect(readWorkOSActorFromRequest(reqUnsigned)).toBeNull();
+
+    vi.stubEnv("WORKOS_COOKIE_SECRET", "unit-test-hmac-secret");
+    const signedCookie = signWorkOSSessionCookie({
+      id: "user_123",
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
     const reqWithCookie = new Request("https://cheatproof.example/api/health", {
-      headers: { cookie: `foo=bar; ${WORKOS_COOKIE_NAME}=${cookiePayload}` },
+      headers: { cookie: `foo=bar; ${WORKOS_COOKIE_NAME}=${signedCookie}` },
     });
     expect(readWorkOSActorFromRequest(reqWithCookie)).toBe("Ada Lovelace");
+    vi.stubEnv("WORKOS_COOKIE_SECRET", "");
 
     const reqMalformed = new Request("https://cheatproof.example/api/health", {
       headers: { cookie: `${WORKOS_COOKIE_NAME}=not-valid-json` },

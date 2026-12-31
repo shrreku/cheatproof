@@ -1,13 +1,19 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { persistJudgeAuditToConvex } from "@/lib/convexBridge";
+import {
+  cacheReceiptLocally,
+  getConvexUrl,
+  persistJudgeAuditToConvex,
+  updateLiveJobInConvex,
+} from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
 import { captureCheatException, captureCheatTelemetry } from "@/lib/partners/sentry";
 import {
   getWorkOSStatus,
   readWorkOSActorFromRequest,
 } from "@/lib/partners/workos";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 import type {
   JudgeAuditEngineResult,
   JudgeAuditResponse,
@@ -22,6 +28,7 @@ const JudgeAuditRequestSchema = z
     preset: z.enum(["naive-buggy-judge", "hardened-sealed-judge"]).optional(),
     code: z.string().max(200_000).optional(),
     label: z.string().trim().min(1).max(200).optional(),
+    jobId: z.string().trim().min(1).max(120).optional(),
   })
   .refine(
     (val) => Boolean(val.preset || (val.code && val.code.trim().length >= 5)),
@@ -31,6 +38,11 @@ const JudgeAuditRequestSchema = z
   );
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "judge-audit", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
+  let activeJobId: string | undefined;
+
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = JudgeAuditRequestSchema.safeParse(body);
@@ -41,7 +53,42 @@ export async function POST(req: Request) {
       );
     }
 
-    const { preset, code, label } = parsed.data;
+    const { preset, code, label, jobId } = parsed.data;
+    activeJobId = jobId;
+
+    const pushStage = (
+      stageIndex: number,
+      stageLabel: string,
+      status: "running" | "completed" | "failed" = "running",
+      extras?: { logLine?: string; resultSlug?: string; error?: string }
+    ) => {
+      if (!jobId) return;
+      void updateLiveJobInConvex({
+        jobId,
+        kind: "judge",
+        status,
+        stageIndex,
+        totalStages: 3,
+        stageLabel,
+        logLine: extras?.logLine ?? stageLabel,
+        resultSlug: extras?.resultSlug,
+        error: extras?.error,
+      });
+    };
+
+    const displayTarget = preset || label || "Custom Python Judge";
+    pushStage(1, "Stage 1: Preparing 8-mutant hostile probe harness", "running", {
+      logLine: `Staging judge calibration for ${displayTarget}...`,
+    });
+
+    pushStage(
+      2,
+      "Stage 2: Executing 8 hostile mutant probes in isolated sandbox",
+      "running",
+      {
+        logLine: `Running 8 hostile mutants against ${displayTarget}...`,
+      }
+    );
 
     const engineResult = await runEngineCommand<JudgeAuditEngineResult>(
       preset ? ["audit-judge", "--preset", preset] : ["audit-judge"],
@@ -80,16 +127,28 @@ export async function POST(req: Request) {
       sentryCaptured = 1;
     }
 
-    const convexReceipt = await persistJudgeAuditToConvex(engineResult);
     const workos = getWorkOSStatus(readWorkOSActorFromRequest(req));
-    const auditId = `judge-${crypto.randomBytes(4).toString("hex")}`;
+    const publicSlug = `judge-${crypto.randomBytes(5).toString("hex")}`;
+    const receiptUrl = `/receipt/judge/${publicSlug}`;
+    const badgeUrl = `/api/badge/judge/${publicSlug}`;
+    const auditId = publicSlug;
+    const convexUrl = getConvexUrl();
 
     const response: JudgeAuditResponse = {
       ...engineResult,
       auditId,
+      publicSlug,
+      receiptUrl,
+      badgeUrl,
+      jobId: jobId ?? null,
       sentryEventId,
       partnerReceipts: {
-        convex: convexReceipt,
+        convex: {
+          mode: convexUrl ? "cloud" : "local",
+          persisted: Boolean(convexUrl),
+          deploymentUrl: convexUrl,
+          fallbackReason: null,
+        },
         daytona: engineResult.executionMode,
         sentry: {
           mode: sentryMode,
@@ -105,10 +164,53 @@ export async function POST(req: Request) {
       },
     };
 
+    const convexReceipt = await persistJudgeAuditToConvex(engineResult, {
+      publicSlug,
+      report: response,
+    });
+    response.partnerReceipts.convex = convexReceipt;
+
+    cacheReceiptLocally({
+      kind: "judge",
+      slug: publicSlug,
+      summaryRow: {
+        publicSlug,
+        targetLabel: engineResult.targetLabel,
+        certified: engineResult.certified,
+        verdict: engineResult.verdict,
+        passedProbes: engineResult.passedProbes,
+        totalProbes: engineResult.totalProbes,
+        passRate: engineResult.passRate,
+        summary: engineResult.summary,
+        digest: engineResult.digest,
+        executionMode: engineResult.executionMode.mode,
+        executionProvider: engineResult.executionMode.provider,
+        elapsedMs: engineResult.elapsedMs,
+      },
+      report: response,
+    });
+
+    pushStage(3, "Complete — receipt sealed", "completed", {
+      logLine: `Judge audit complete (${engineResult.passedProbes}/${engineResult.totalProbes} passed, verdict=${engineResult.verdict}). Receipt sealed at ${receiptUrl}.`,
+      resultSlug: publicSlug,
+    });
+
     return NextResponse.json(response);
   } catch (err) {
     captureCheatException(err, { route: "/api/judge-audit" });
     const message = err instanceof Error ? err.message : String(err);
+    if (activeJobId) {
+      void updateLiveJobInConvex({
+        jobId: activeJobId,
+        kind: "judge",
+        status: "failed",
+        stageIndex: 3,
+        totalStages: 3,
+        stageLabel: "Judge audit failed",
+        logLine: `Error: ${message}`,
+        error: message,
+      });
+    }
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

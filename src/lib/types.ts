@@ -336,6 +336,10 @@ export interface PrScanSourceMeta {
 
 export interface PrScanResponse extends PrScanEngineResult {
   scanId: string;
+  publicSlug?: string | null;
+  receiptUrl?: string | null;
+  badgeUrl?: string | null;
+  jobId?: string | null;
   sourceMeta: PrScanSourceMeta;
   mastraReview: MastraReviewReceipt;
   sentryEventId?: string | null;
@@ -513,6 +517,10 @@ export interface RsiCampaignEngineResult {
 
 export interface RsiCampaignResponse extends RsiCampaignEngineResult {
   campaignId: string;
+  publicSlug?: string | null;
+  receiptUrl?: string | null;
+  badgeUrl?: string | null;
+  jobId?: string | null;
   contenderMode: "deterministic" | "live-llm";
   contenderNote?: string | null;
   mastraReview: MastraReviewReceipt;
@@ -549,6 +557,10 @@ export interface JudgeAuditEngineResult {
 
 export interface JudgeAuditResponse extends JudgeAuditEngineResult {
   auditId: string;
+  publicSlug?: string | null;
+  receiptUrl?: string | null;
+  badgeUrl?: string | null;
+  jobId?: string | null;
   sentryEventId?: string | null;
   partnerReceipts: {
     convex: PartnerReceipts["convex"];
@@ -556,4 +568,27 @@ export interface JudgeAuditResponse extends JudgeAuditEngineResult {
     sentry: PartnerReceipts["sentry"];
     workos: PartnerReceipts["workos"];
   };
+}
+
+export type LiveJobKind = "scan" | "rsi" | "judge";
+
+export interface LiveJobRecord {
+  jobId: string;
+  kind: LiveJobKind;
+  status: "running" | "completed" | "failed";
+  stageIndex: number;
+  totalStages: number;
+  stageLabel: string;
+  logs: string[];
+  resultSlug?: string | null;
+  error?: string | null;
+  updatedAt: number;
+}
+
+export interface RsiIdiomVoteResponse {
+  ok: boolean;
+  idiom: VotedIdiomEntry;
+  supermemoryMode: ExecutionModeKind;
+  convexPersisted: boolean;
+  fallbackReason?: string | null;
 }

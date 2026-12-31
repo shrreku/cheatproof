@@ -4,6 +4,7 @@ import {
   authenticateWorkOSCode,
   getWorkOSStatus,
   readWorkOSActorFromRequest,
+  signWorkOSSessionCookie,
 } from "@/lib/partners/workos";
 
 export const runtime = "nodejs";
@@ -49,7 +50,7 @@ export async function GET(req: Request) {
     const res = NextResponse.redirect(new URL("/?auth=workos", url.origin));
     res.cookies.set(
       WORKOS_COOKIE_NAME,
-      JSON.stringify({
+      signWorkOSSessionCookie({
         id: session.user.id,
         firstName: session.user.firstName,
         lastName: session.user.lastName,

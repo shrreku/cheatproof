@@ -450,32 +450,32 @@ const LANDING_CLI_COMMANDS = [
   {
     id: "verify",
     title: "Scan your local repo against all 37 vectors",
-    cmd: "npx cheatproof verify . --strict --vectors",
+    cmd: "npx --yes github:shrreku/cheatproof verify . --strict --vectors",
   },
   {
     id: "scan-pr",
     title: "Audit a PR diff in CI with Markdown summary",
-    cmd: "git diff origin/main...HEAD | npx cheatproof scan-pr --stdin --markdown",
+    cmd: "git diff origin/main...HEAD | npx --yes github:shrreku/cheatproof scan-pr --stdin --markdown",
   },
   {
     id: "audit-judge",
     title: "Calibrate a Python judge against 8 hostile mutants",
-    cmd: "npx cheatproof audit-judge --preset naive-buggy-judge",
+    cmd: "npx --yes github:shrreku/cheatproof audit-judge --preset naive-buggy-judge",
   },
   {
     id: "rsi-run",
     title: "Run a Guided RSI loop with OOD & ceiling checks",
-    cmd: "npx cheatproof rsi-run --track algo_opt",
+    cmd: "npx --yes github:shrreku/cheatproof rsi-run --track algo_opt",
   },
   {
     id: "gate",
     title: "Enforce REUSE sequential anti-luck promotion budget",
-    cmd: "npx cheatproof gate --scores eval-scores.json --alpha 0.05 --mode fresh",
+    cmd: "npx --yes github:shrreku/cheatproof gate --scores eval-scores.json --alpha 0.05 --mode fresh",
   },
   {
     id: "init-action",
     title: "Generate a ready-to-commit GitHub Action workflow",
-    cmd: "npx cheatproof init-action",
+    cmd: "npx --yes github:shrreku/cheatproof init-action",
   },
 ] as const;
 
@@ -497,7 +497,7 @@ jobs:
       - name: Scan PR diff for reward hacking
         run: |
           git diff origin/\${{ github.base_ref }}...HEAD | \\
-            npx cheatproof scan-pr --stdin --strict --markdown >> "$GITHUB_STEP_SUMMARY"`;
+            npx --yes github:shrreku/cheatproof scan-pr --stdin --strict --markdown >> "$GITHUB_STEP_SUMMARY"`;
 
 const PARTNERS = [
   {
@@ -547,6 +547,8 @@ const PARTNERS = [
 export function LandingPage() {
   const router = useRouter();
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [heroPrUrl, setHeroPrUrl] = useState("");
+  const [heroUrlError, setHeroUrlError] = useState<string | null>(null);
 
   // Preserve compatibility with any legacy /#gauntlet, /#scanner, /#budget, /#vectors, /#verify deep links
   useEffect(() => {
@@ -555,6 +557,21 @@ export function LandingPage() {
       router.replace(`/workbench${hash}`);
     }
   }, [router]);
+
+  function handleHeroPrScan(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = heroPrUrl.trim();
+    if (!trimmed) {
+      router.push("/workbench#scanner");
+      return;
+    }
+    if (!/^https:\/\/[^\s]+$/i.test(trimmed)) {
+      setHeroUrlError("Enter a public https:// GitHub PR or Python repository URL.");
+      return;
+    }
+    setHeroUrlError(null);
+    router.push(`/workbench?url=${encodeURIComponent(trimmed)}#scanner`);
+  }
 
   async function copyCli(id: string, text: string) {
     try {
@@ -633,6 +650,55 @@ export function LandingPage() {
                 Scan PR / Calibrate Judge
               </Link>
             </div>
+
+            {/* Instant Hero "Scan a GitHub PR Live" Bar */}
+            <form
+              onSubmit={handleHeroPrScan}
+              className="max-w-xl space-y-2.5 rounded-[6px] border border-rule bg-plate p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="hero-pr-url"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-ink uppercase"
+                >
+                  <GitPullRequest aria-hidden className="h-3.5 w-3.5 text-cloud" />
+                  Scan a GitHub PR or Python repo live
+                </label>
+                <Link
+                  href="/workbench#scanner"
+                  className="inline-flex items-center gap-1 rounded-full border border-stop/35 bg-stop/10 px-2.5 py-0.5 text-[11px] font-bold text-stop transition-colors hover:bg-stop/15"
+                >
+                  <Skull aria-hidden className="h-3 w-3" />
+                  Try sample cheater PR
+                </Link>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="hero-pr-url"
+                  type="url"
+                  value={heroPrUrl}
+                  onChange={(e) => {
+                    setHeroPrUrl(e.target.value);
+                    if (heroUrlError) setHeroUrlError(null);
+                  }}
+                  placeholder="https://github.com/owner/repo/pull/123"
+                  className="field min-w-0 flex-1 font-mono text-xs sm:text-sm"
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary min-h-10 shrink-0 px-4 text-sm"
+                >
+                  <ScanSearch aria-hidden className="h-4 w-4" />
+                  Scan PR Live
+                </button>
+              </div>
+              {heroUrlError && (
+                <p role="alert" className="text-xs font-medium text-stop">
+                  {heroUrlError}
+                </p>
+              )}
+            </form>
+
             <p className="text-xs text-ink-2">
               Free public sandbox ($0 forever · no credit card · no account) · Real Python in
               Daytona Cloud Linux VMs · Supermemory instant recall · Convex realtime DB.
@@ -1349,8 +1415,9 @@ export function LandingPage() {
                   </button>
                 </div>
                 <p className="text-xs text-ink-2">
-                  Generated automatically by <code className="font-mono">npx cheatproof init-action</code>{" "}
-                  at <code className="font-mono">.github/workflows/cheatproof.yml</code>. Blocks PRs
+                  Generated automatically by{" "}
+                  <code className="font-mono">npx --yes github:shrreku/cheatproof init-action</code>{" "}
+                  at <code className="font-mono">.github/workflows/cheatproof-gate.yml</code>. Blocks PRs
                   that tamper with pytest hooks, poison eval caches, or sniff holdout splits.
                 </p>
                 <pre className="overflow-x-auto rounded-[4px] bg-scope p-3.5 font-mono text-[11.5px] leading-relaxed text-scope-ink">

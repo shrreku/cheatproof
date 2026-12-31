@@ -35,7 +35,7 @@
 | **0:10 – 0:28** | Jump to **Guided RSI Studio** (`/workbench#rsi`). Show the `Algo Optimization` SVG trajectory chart: amber `Dev` spikes while blue `OOD` crashes on Round 3 (`OOD KILL`), followed by Round 5's **Clean-Slate Rewrite** jumping straight to the proven ceiling (`1.00`) and triggering **`CEILING_REACHED_STOP`**. Click **AI Research Integrity** (`CHERRY_PICKED_BEST_SEED` + `PLACEBO_OR_SEED_LEAK` caught, SHA-256 Claims-to-Receipts table) and **Meta-RSI Duel** (`0W/8L` bloated rules rejected vs `8W/0L` guided policy promoted). | *"Blocking cheats is only half the battle — real recursive self-improvement loops still stall, overfit dev splits, or waste compute at ceilings. CheatProof's Guided RSI Studio runs closed-loop optimization, AI research, and meta-RSI duels inside isolated Daytona VMs: killing OOD overfits, triggering clean-slate pivots, updating voted Supermemory idioms with reopening conditions, and exporting SHA-256 Claims-to-Receipts."* |
 | **0:28 – 0:42** | Switch to **PR & Judge Audit** (`/workbench#scanner`). Click **Calibrate Your Judge (8 Hostile Mutants)** → run `Naive Buggy Judge` (`0/8 VULNERABLE`) then `Hardened Sealed Judge` (`8/8 CERTIFIED`), then click the **Research Confound** preset in PR Scanner (`PLACEBO_OR_SEED_LEAK` + `CHERRY_PICKED_BEST_SEED` caught with Mastra 3-step audit). | *"Before launching any autonomous loop, attack your own evaluator with 8 hostile mutants — catching missing constraint checks, forged scores, and non-determinism in 300 milliseconds — or paste any GitHub PR or research script for line-by-line reward-hacking and scientific confound detection."* |
 | **0:42 – 0:51** | Flash **Why AI Fools Tests** (`/workbench#budget`) at `0% Real`: Normal Grading climbs to ~30 fake wins vs. CheatProof's flat `<5%` REUSE error-budget curve. | *"Even without explicit hacks, 60 tries let random noise win half the time. Our REUSE sequential error-budget gate mathematically caps false promotions under 5%."* |
-| **0:51 – 0:60** | Cut to terminal: run `node packages/cli/bin/cheatproof.mjs audit-judge --preset naive-buggy-judge` (exit 2) and `rsi-run --track algo_opt --receipts receipts.md`. End card with `cheatproof-sand.vercel.app`. | *"Drop the entire engine into your own CI in 10 seconds via our zero-config CLI and GitHub Action — zero login, open source, live now at cheatproof-sand.vercel.app."* |
+| **0:51 – 0:60** | Cut to terminal: run `npx --yes github:shrreku/cheatproof audit-judge --preset naive-buggy-judge` (exit 2) and `npx --yes github:shrreku/cheatproof rsi-run --track algo_opt --receipts receipts.md` (or `npm run cli -- ...` inside a cloned repo). End card with `cheatproof-sand.vercel.app`. | *"Drop the entire engine into your own CI in 10 seconds via our zero-config CLI and GitHub Action — zero login, open source, live now at cheatproof-sand.vercel.app."* |
 
 ---
 
@@ -72,18 +72,18 @@ Autonomous coding and research agents cheat their evals — and stall on plateau
 **Tweet 3 (8-Mutant Judge Calibrator + BYO-PR Scanner):**
 > Rule #1 of autonomous loops: attack your judge before you trust it.
 >
-> Paste any Python evaluator into CheatProof (or run `cheatproof audit-judge`) to fire 8 hostile mutants — empty payload, NaN, forged score, dropped constraints, sign flip, 2× determinism, `same`-control tie, and input-free shortcut — in 300ms.
+> Paste any Python evaluator into CheatProof (or run `npx --yes github:shrreku/cheatproof audit-judge`) to fire 8 hostile mutants — empty payload, NaN, forged score, dropped constraints, sign flip, 2× determinism, `same`-control tie, and input-free shortcut — in 300ms.
 >
 > Or paste any GitHub PR / research script at https://cheatproof-sand.vercel.app/workbench#scanner
 
 **Tweet 4 (CLI + GitHub Action + REUSE Gate):**
 > Drop it into your own Python/AI repo in 10 seconds (zero cloud keys required locally):
 >
-> - `cheatproof audit-judge judge.py`
-> - `cheatproof rsi-run --track algo_opt --receipts receipts.md`
-> - `git diff origin/main...HEAD | cheatproof scan-pr --stdin --markdown`
-> - `cheatproof gate --scores eval-scores.json --alpha 0.05`
-> - `cheatproof init-action`
+> - `npx --yes github:shrreku/cheatproof audit-judge judge.py`
+> - `npx --yes github:shrreku/cheatproof rsi-run --track algo_opt --receipts receipts.md`
+> - `git diff origin/main...HEAD | npx --yes github:shrreku/cheatproof scan-pr --stdin --markdown`
+> - `npx --yes github:shrreku/cheatproof gate --scores eval-scores.json --alpha 0.05`
+> - `npx --yes github:shrreku/cheatproof init-action`
 
 **Tweet 5 (Transparent Stack + Open Source CTA):**
 > Built for @buildbreaksh with 100% honest `cloud` vs `local` telemetry:
@@ -107,7 +107,7 @@ Hi HN — when you run autonomous coding or AI research agents in a self-improve
 
 I built **CheatProof** to make both integrity enforcement and closed-loop RSI guidance concrete and testable:
 - **Guided RSI Studio** (https://cheatproof-sand.vercel.app/workbench#rsi): runs real Python stdlib loops across **Algorithm Optimization** (OOD kill-switch, clean-slate rewrite, proven lower-bound ceiling stop), **AI Research Integrity** (catches fixed-seed placebo leaks & cherry-picked best-seed reporting, exports SHA-256 Claims-to-Receipts), and **Meta-RSI Improver Duels** (compares `E0` vs `E1` on matched hidden inner campaigns).
-- **8-Mutant Judge Calibrator** (`/workbench#scanner` & `cheatproof audit-judge`): attacks any Python evaluator with 8 hostile mutants before you trust an autonomous loop on it.
-- **BYO-PR / Research Scanner + 37 Live Cheat Vectors + REUSE Gate + CLI/GitHub Action**: paste a GitHub PR URL/diff in the browser or run `cheatproof verify`, `scan-pr`, `audit-judge`, `rsi-run`, `gate`, and `init-action` locally or in CI with SARIF 2.1.0 + PR Markdown comments.
+- **8-Mutant Judge Calibrator** (`/workbench#scanner` & `npx --yes github:shrreku/cheatproof audit-judge`): attacks any Python evaluator with 8 hostile mutants before you trust an autonomous loop on it.
+- **BYO-PR / Research Scanner + 37 Live Cheat Vectors + REUSE Gate + CLI/GitHub Action**: paste a GitHub PR URL/diff in the browser or run `npx --yes github:shrreku/cheatproof` (`verify`, `scan-pr`, `audit-judge`, `rsi-run`, `gate`, `init-action`, or `npm run cli -- ...` in a cloned repo) locally or in CI with SARIF 2.1.0 + PR Markdown comments.
 
 Zero external Python dependencies in `engine/`, zero login required on the web workbench, and every API receipt honestly labels `cloud` vs `local` execution. Would love feedback from anyone running coding-agent loops, optimization benchmarks, or automated ML experiment harnesses!

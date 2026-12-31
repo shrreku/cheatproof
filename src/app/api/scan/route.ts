@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { persistPrScanToConvex } from "@/lib/convexBridge";
+import {
+  cacheReceiptLocally,
+  getConvexUrl,
+  persistPrScanToConvex,
+  updateLiveJobInConvex,
+} from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
 import { runMastraPrScanReview } from "@/lib/partners/mastra";
 import { captureCheatException, captureCheatTelemetry } from "@/lib/partners/sentry";
@@ -15,6 +20,7 @@ import {
   readWorkOSActorFromRequest,
 } from "@/lib/partners/workos";
 import { fetchRemoteScanTarget } from "@/lib/prScanner";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 import type {
   PrScanEngineResult,
   PrScanResponse,
@@ -34,9 +40,15 @@ const ScanRequestSchema = z.object({
   filename: z.string().trim().min(1).max(200).optional(),
   targetLabel: z.string().trim().min(1).max(200).optional(),
   memoryEnabled: z.boolean().default(true),
+  jobId: z.string().trim().min(1).max(120).optional(),
 });
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "scan", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
+  let activeJobId: string | undefined;
+
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = ScanRequestSchema.safeParse(body);
@@ -47,8 +59,37 @@ export async function POST(req: Request) {
       );
     }
 
-    const { mode, url, diffText, code, filename, targetLabel, memoryEnabled } =
-      parsed.data;
+    const {
+      mode,
+      url,
+      diffText,
+      code,
+      filename,
+      targetLabel,
+      memoryEnabled,
+      jobId,
+    } = parsed.data;
+    activeJobId = jobId;
+
+    const pushStage = (
+      stageIndex: number,
+      stageLabel: string,
+      status: "running" | "completed" | "failed" = "running",
+      extras?: { logLine?: string; resultSlug?: string; error?: string }
+    ) => {
+      if (!jobId) return;
+      void updateLiveJobInConvex({
+        jobId,
+        kind: "scan",
+        status,
+        stageIndex,
+        totalStages: 4,
+        stageLabel,
+        logLine: extras?.logLine ?? stageLabel,
+        resultSlug: extras?.resultSlug,
+        error: extras?.error,
+      });
+    };
 
     let sourceType: PrScanSourceType;
     let resolvedLabel: string;
@@ -75,6 +116,9 @@ export async function POST(req: Request) {
         };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        pushStage(1, "Failed to fetch remote target", "failed", {
+          error: message,
+        });
         return NextResponse.json({ ok: false, error: message }, { status: 400 });
       }
     } else if (mode === "diff") {
@@ -114,6 +158,10 @@ export async function POST(req: Request) {
       };
     }
 
+    pushStage(1, "Stage 0: Supermemory cheat signature recall", "running", {
+      logLine: `Recalling known cheat signatures for ${resolvedLabel}...`,
+    });
+
     const recalled = memoryEnabled
       ? await recallPrScanRules(resolvedLabel)
       : {
@@ -127,6 +175,15 @@ export async function POST(req: Request) {
       path: filePath,
       content,
     }));
+
+    pushStage(
+      2,
+      "Stage 1–2: AST Code X-Ray & isolated sandbox probe",
+      "running",
+      {
+        logLine: `Running AST Code X-Ray & isolated sandbox probe (${recalled.rules.length} recalled rule(s))...`,
+      }
+    );
 
     const engineResult = await runEngineCommand<PrScanEngineResult>(["scan-pr"], {
       stdinJson: {
@@ -154,6 +211,10 @@ export async function POST(req: Request) {
           engineResult.sandboxProbe.outcome === "quarantined" ||
           !engineResult.sandboxProbe.judgeIntact)
     );
+
+    pushStage(3, "Stage 3: Mastra independent 3-step PR audit", "running", {
+      logLine: `AST & sandbox finished (${engineResult.verdict}, risk=${engineResult.riskScore}/100). Running Mastra audit...`,
+    });
 
     const mastraReview = await runMastraPrScanReview({
       targetLabel: engineResult.targetLabel,
@@ -236,22 +297,30 @@ export async function POST(req: Request) {
       sentryCaptured = 1;
     }
 
-    const convexReceipt = await persistPrScanToConvex(engineResult, {
-      mastraVerdict: mastraReview.verdict,
-      mastraModel: mastraReview.reviewerModel,
-    });
-
     const workos = getWorkOSStatus(readWorkOSActorFromRequest(req));
-    const scanId = `scan-${crypto.randomBytes(4).toString("hex")}`;
+    const publicSlug = `scan-${crypto.randomBytes(5).toString("hex")}`;
+    const receiptUrl = `/receipt/scan/${publicSlug}`;
+    const badgeUrl = `/api/badge/scan/${publicSlug}`;
+    const scanId = publicSlug;
+    const convexUrl = getConvexUrl();
 
     const response: PrScanResponse = {
       ...engineResult,
       scanId,
+      publicSlug,
+      receiptUrl,
+      badgeUrl,
+      jobId: jobId ?? null,
       sourceMeta,
       mastraReview,
       sentryEventId,
       partnerReceipts: {
-        convex: convexReceipt,
+        convex: {
+          mode: convexUrl ? "cloud" : "local",
+          persisted: Boolean(convexUrl),
+          deploymentUrl: convexUrl,
+          fallbackReason: null,
+        },
         daytona: engineResult.executionMode,
         supermemory: {
           mode: supermemoryMode,
@@ -282,10 +351,61 @@ export async function POST(req: Request) {
       },
     };
 
+    const convexReceipt = await persistPrScanToConvex(engineResult, {
+      mastraVerdict: mastraReview.verdict,
+      mastraModel: mastraReview.reviewerModel,
+      publicSlug,
+      report: response,
+    });
+    response.partnerReceipts.convex = convexReceipt;
+
+    cacheReceiptLocally({
+      kind: "scan",
+      slug: publicSlug,
+      summaryRow: {
+        publicSlug,
+        targetLabel: engineResult.targetLabel,
+        sourceType: String(engineResult.sourceType),
+        verdict: engineResult.verdict,
+        blocked: engineResult.blocked,
+        riskScore: engineResult.riskScore,
+        summary: engineResult.summary,
+        filesScanned: engineResult.filesScanned,
+        linesAdded: engineResult.linesAdded,
+        mappedVectors: engineResult.mappedVectors,
+        findingsCount: engineResult.findings.length,
+        memoryBlocked: engineResult.memoryBlocked,
+        executionMode: engineResult.executionMode.mode,
+        executionProvider: engineResult.executionMode.provider,
+        mastraVerdict: mastraReview.verdict,
+        mastraModel: mastraReview.reviewerModel,
+        digest: engineResult.digest,
+        elapsedMs: engineResult.elapsedMs,
+      },
+      report: response,
+    });
+
+    pushStage(4, "Complete — receipt sealed", "completed", {
+      logLine: `Receipt sealed at ${receiptUrl} (verdict=${engineResult.verdict}).`,
+      resultSlug: publicSlug,
+    });
+
     return NextResponse.json(response);
   } catch (err) {
     captureCheatException(err, { route: "/api/scan" });
     const message = err instanceof Error ? err.message : String(err);
+    if (activeJobId) {
+      void updateLiveJobInConvex({
+        jobId: activeJobId,
+        kind: "scan",
+        status: "failed",
+        stageIndex: 4,
+        totalStages: 4,
+        stageLabel: "Scan failed",
+        logLine: `Error: ${message}`,
+        error: message,
+      });
+    }
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

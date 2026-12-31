@@ -1,18 +1,208 @@
 "use client";
 
+import { useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import {
   AlertTriangle,
   Box,
+  Check,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   Loader2,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useState } from "react";
-import type { JudgeAuditResponse, JudgePresetId } from "@/lib/types";
+import type { JudgeAuditResponse, JudgePresetId, LiveJobRecord } from "@/lib/types";
 import { duration, type Tone } from "@/lib/verdict";
 import { ErrorNote, ModeMark, SectionHead, Stamp, Ticks } from "./primitives";
+import { ConvexErrorBoundary } from "./ConvexErrorBoundary";
+
+const listJudgeAuditsRef = makeFunctionReference<"query">("arena:listJudgeAudits");
+const getLiveJobRef = makeFunctionReference<"query">("arena:getLiveJob");
+
+interface ConvexJudgeAuditRow {
+  _id: string;
+  targetLabel: string;
+  certified: boolean;
+  verdict: string;
+  passedProbes: number;
+  totalProbes: number;
+  passRate: number;
+  summary: string;
+  digest: string;
+  executionMode: "cloud" | "local";
+  executionProvider: string;
+  elapsedMs: number;
+  createdAt: number;
+  publicSlug?: string;
+}
+
+function JudgeLiveJobProgressInner({ jobId }: { jobId: string }) {
+  const job = useQuery(getLiveJobRef, { jobId }) as LiveJobRecord | null | undefined;
+  const total = Math.max(1, job?.totalStages ?? 3);
+  const current = Math.min(total, Math.max(0, job?.stageIndex ?? 0));
+  const pct = job ? Math.round((current / total) * 100) : 18;
+
+  return (
+    <div className="on-scope vault-grid space-y-2.5 rounded-[6px] bg-scope p-4 text-scope-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Loader2 aria-hidden className="h-4 w-4 animate-spin text-cloud-lit" />
+          <p className="font-mono text-xs font-bold tracking-wide text-cloud-lit uppercase">
+            Live Convex Judge Calibration
+          </p>
+        </div>
+        <span className="font-mono text-xs text-scope-dim">
+          {job ? `Stage ${current}/${total} · ${job.stageLabel}` : `Dispatching ${jobId}…`}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Judge calibration progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        className="h-1.5 w-full overflow-hidden rounded-[2px] bg-scope-2"
+      >
+        <div
+          className="h-full bg-cloud-lit transition-all duration-300"
+          style={{ width: `${Math.max(10, pct)}%` }}
+        />
+      </div>
+      {job && job.logs.length > 0 && (
+        <ul className="space-y-1 font-mono text-[11px] text-scope-dim">
+          {job.logs.slice(-3).map((line, idx) => (
+            <li key={`${idx}-${line}`} className="truncate">
+              ▸ {line}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function JudgeLiveJobProgress({ jobId }: { jobId: string | null }) {
+  if (!jobId) return null;
+  const fallback = (
+    <div className="on-scope vault-grid flex items-center gap-3 rounded-[6px] bg-scope p-4 text-scope-ink">
+      <Loader2 aria-hidden className="h-4 w-4 shrink-0 animate-spin text-cloud-lit" />
+      <p className="font-mono text-xs text-scope-dim">
+        Running 8 hostile mutant probes inside sealed sandbox ({jobId})…
+      </p>
+    </div>
+  );
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
+    return fallback;
+  }
+  return (
+    <ConvexErrorBoundary fallback={fallback}>
+      <JudgeLiveJobProgressInner jobId={jobId} />
+    </ConvexErrorBoundary>
+  );
+}
+
+function RecentCommunityJudgeAuditsInner() {
+  const audits = useQuery(listJudgeAuditsRef, { limit: 6 }) as
+    | ConvexJudgeAuditRow[]
+    | undefined;
+
+  if (!audits || audits.length === 0) return null;
+
+  return (
+    <section aria-label="Recent Community Judge Audits" className="space-y-3">
+      <SectionHead title={`Recent Community Judge Audits (${audits.length})`}>
+        <span className="inline-flex items-baseline gap-2">
+          <ModeMark mode="cloud" />
+          Live Convex feed of recent 8-mutant evaluator calibrations
+        </span>
+      </SectionHead>
+
+      <div className="overflow-x-auto rounded-[6px] border border-rule bg-plate">
+        <table className="w-full min-w-[38rem] border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-rule bg-bench/70 text-[11px] tracking-wide text-ink-2 uppercase">
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Evaluator
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Verdict
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Probes Passed
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Execution
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold text-right">
+                Receipt
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-rule">
+            {audits.map((row) => (
+              <tr key={row._id} className="align-middle">
+                <td className="px-3.5 py-2.5">
+                  <p className="max-w-xs truncate font-bold text-ink" title={row.targetLabel}>
+                    {row.targetLabel}
+                  </p>
+                  <p className="font-mono text-[10.5px] text-ink-2">
+                    SHA-256 {row.digest.slice(0, 12)}
+                  </p>
+                </td>
+                <td className="px-3.5 py-2.5">
+                  <span
+                    className={`inline-block rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                      row.certified ? "bg-pass text-white" : "bg-stop text-white"
+                    }`}
+                  >
+                    {row.certified ? "CERTIFIED" : row.verdict.toUpperCase()}
+                  </span>
+                </td>
+                <td className="px-3.5 py-2.5 font-mono font-bold text-ink">
+                  {row.passedProbes}/{row.totalProbes} ({Math.round(row.passRate * 100)}%)
+                </td>
+                <td className="px-3.5 py-2.5">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-ink-2">
+                    <ModeMark mode={row.executionMode} />
+                    {duration(row.elapsedMs)}
+                  </span>
+                </td>
+                <td className="px-3.5 py-2.5 text-right">
+                  {row.publicSlug ? (
+                    <Link
+                      href={`/receipt/judge/${row.publicSlug}`}
+                      className="inline-flex items-center gap-1 rounded-[2px] bg-cloud/12 px-2 py-0.5 font-mono text-[11px] font-bold text-cloud hover:bg-cloud/20"
+                    >
+                      Receipt
+                      <ExternalLink aria-hidden className="h-3 w-3" />
+                    </Link>
+                  ) : (
+                    <span className="font-mono text-[11px] text-ink-2">Saved</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function RecentCommunityJudgeAudits() {
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) return null;
+  return (
+    <ConvexErrorBoundary>
+      <RecentCommunityJudgeAuditsInner />
+    </ConvexErrorBoundary>
+  );
+}
 
 const DEFAULT_CUSTOM_JUDGE = `import math
 
@@ -96,18 +286,22 @@ export function JudgeCalibratorPanel() {
   const [code, setCode] = useState(DEFAULT_CUSTOM_JUDGE);
   const [activePreset, setActivePreset] = useState<JudgePresetId | null>(null);
   const [isAuditing, setIsAuditing] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [result, setResult] = useState<JudgeAuditResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const runAudit = useCallback(
     async (payload: { preset?: JudgePresetId; code?: string; label?: string }) => {
+      const jobId = `job-judge-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       setIsAuditing(true);
+      setActiveJobId(jobId);
       setErrorMsg(null);
       try {
         const res = await fetch("/api/judge-audit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, jobId }),
         });
         const json = await res.json();
         if (!res.ok || json.ok === false) {
@@ -118,10 +312,21 @@ export function JudgeCalibratorPanel() {
         setErrorMsg(err instanceof Error ? err.message : String(err));
       } finally {
         setIsAuditing(false);
+        setActiveJobId(null);
       }
     },
     []
   );
+
+  async function copyShareText(key: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+    } catch {
+      // Clipboard API unavailable
+    }
+  }
 
   function handlePresetClick(preset: (typeof PRESETS)[number]) {
     setActivePreset(preset.id);
@@ -257,6 +462,8 @@ export function JudgeCalibratorPanel() {
         </form>
       </section>
 
+      {isAuditing && <JudgeLiveJobProgress jobId={activeJobId} />}
+
       {errorMsg && <ErrorNote title="Judge calibration failed">{errorMsg}</ErrorNote>}
 
       {/* Results Panel */}
@@ -316,6 +523,72 @@ export function JudgeCalibratorPanel() {
               </div>
             </div>
           </div>
+
+          {/* Shareable Receipt & Judge Badge Markdown Bar */}
+          {result.receiptUrl && result.badgeUrl && (() => {
+            const origin =
+              typeof window !== "undefined"
+                ? window.location.origin
+                : "https://cheatproof-sand.vercel.app";
+            const shareUrl = `${origin}${result.receiptUrl}`;
+            const badgeMd = `[![CheatProof Judge](${origin}${result.badgeUrl})](${shareUrl})`;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-cloud/35 bg-bench/50 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Share2 aria-hidden className="h-3.5 w-3.5 text-cloud" />
+                  <span className="font-bold text-ink">Shareable Judge Calibration Receipt</span>
+                  {result.publicSlug && (
+                    <span className="font-mono text-ink-2">{result.publicSlug}</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={result.receiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-quiet min-h-8 bg-plate px-3 text-xs"
+                  >
+                    <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+                    Open Receipt
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void copyShareText("judge-share-url", shareUrl)}
+                    className="btn btn-quiet min-h-8 bg-plate px-3 text-xs"
+                  >
+                    {copiedKey === "judge-share-url" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5 text-pass" />
+                        Copied URL
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy Share URL
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyShareText("judge-badge-md", badgeMd)}
+                    className="btn btn-primary min-h-8 px-3 text-xs"
+                  >
+                    {copiedKey === "judge-badge-md" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5" />
+                        Copied Badge MD
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy Judge Badge Markdown
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 8-Probe Checklist Grid */}
           <div className="space-y-3">
@@ -442,6 +715,9 @@ export function JudgeCalibratorPanel() {
           </div>
         </section>
       )}
+
+      {/* Recent Community Judge Audits Feed (Reactive Convex Query) */}
+      <RecentCommunityJudgeAudits />
     </div>
   );
 }

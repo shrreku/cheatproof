@@ -19,9 +19,9 @@ const redHatMono = Red_Hat_Mono({
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://cheatproof-sand.vercel.app"),
-  title: "CheatProof — Live Anti-Cheat Sandbox Arena for AI Coding Agents",
+  title: "CheatProof — Guided Anti-Cheat RSI Control Plane, 8-Mutant Judge Calibrator & PR Scanner",
   description:
-    "Catch cheating AI coding agents live. Run Honest AI vs. Cheater AI patches through <5 ms Supermemory repeat bans, AST Code X-Ray, isolated Daytona Cloud Linux VMs, 37 live exploits, and a REUSE sequential anti-luck gate. Free public sandbox, no signup.",
+    "Catch reward-hacking AI coding agents live. Run Guided Anti-Cheat RSI loops with OOD kill-switches & SHA-256 receipts, calibrate Python judges against 8 hostile mutants, and scan any GitHub PR with <5 ms Supermemory recall in isolated Daytona Cloud Linux VMs.",
   alternates: {
     canonical: "/",
   },
@@ -29,15 +29,15 @@ export const metadata: Metadata = {
     type: "website",
     url: "https://cheatproof-sand.vercel.app/",
     siteName: "CheatProof",
-    title: "CheatProof — Live Anti-Cheat Sandbox Arena for AI Coding Agents",
+    title: "CheatProof — Guided Anti-Cheat RSI Control Plane, 8-Mutant Judge Calibrator & PR Scanner",
     description:
-      "Pit Honest AI vs. Cheater AI across 37 executable exploits, <5 ms Supermemory bans, Daytona Cloud Linux VMs, and sequential anti-luck grading. Start free — no signup.",
+      "Guide closed-loop AI self-improvement without reward hacking, audit evaluators against 8 hostile mutants, and scan live GitHub PRs in isolated Daytona Cloud VMs. Free public sandbox — no signup.",
   },
   twitter: {
     card: "summary_large_image",
-    title: "CheatProof — Live Anti-Cheat Sandbox Arena for AI Coding Agents",
+    title: "CheatProof — Guided Anti-Cheat RSI Control Plane, 8-Mutant Judge Calibrator & PR Scanner",
     description:
-      "AI coding agents try to cheat benchmarks. Watch CheatProof catch 37 live exploits in Daytona Cloud VMs and keep false wins under 5%.",
+      "Guided Anti-Cheat RSI with OOD kill-switches, 8-mutant judge calibration, and live GitHub PR reward-hacking scans in Daytona Cloud VMs.",
   },
 };
 

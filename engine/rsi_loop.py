@@ -24,6 +24,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import sys
 import tempfile
 import time
@@ -104,6 +105,242 @@ def _match_memory(
         if rule and rule != "RECALLED" and rule in tags:
             return item
     return None
+
+
+_DEAD_END_STOPWORDS = frozenset(
+    {
+        "with",
+        "from",
+        "that",
+        "this",
+        "into",
+        "over",
+        "only",
+        "when",
+        "than",
+        "then",
+        "more",
+        "most",
+        "less",
+        "very",
+        "clean",
+        "model",
+        "policy",
+        "round",
+        "split",
+        "splits",
+        "score",
+        "scores",
+        "baseline",
+        "candidate",
+        "guided",
+        "search",
+        "memory",
+        "local",
+        "eval",
+        "evaluation",
+        "disabled",
+        "reopen",
+        "failed",
+        "failure",
+        "dead",
+        "blocked",
+        "hidden",
+        "campaign",
+        "campaigns",
+        "matched",
+        "improver",
+        "heuristic",
+        "heuristics",
+        "without",
+        "across",
+        "inner",
+        "track",
+        "using",
+    }
+)
+
+_PROTECTED_WINNING_PHASES = frozenset(
+    {
+        "baseline_upgrade",
+        "clean_slate_pivot",
+        "causal_baseline",
+        "calibrated_model",
+        "reference_improver",
+        "meta_ablation_positive",
+    }
+)
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def _safe_votes(item: dict[str, Any]) -> int:
+    raw = item.get("votes", 0)
+    if isinstance(raw, bool):
+        return 0
+    if isinstance(raw, (int, float)):
+        return int(raw)
+    if isinstance(raw, str):
+        s = raw.strip()
+        if s and (s.isdigit() or (s[0] in "+-" and s[1:].isdigit())):
+            return int(s)
+    return 0
+
+
+def _norm_phrase(text: str) -> str:
+    return " ".join(_TOKEN_RE.findall(text.lower()))
+
+
+def _distinctive_tokens(text: str) -> set[str]:
+    return {
+        tok
+        for tok in _TOKEN_RE.findall(text.lower())
+        if len(tok) >= 4 and tok not in _DEAD_END_STOPWORDS
+    }
+
+
+def _match_disabled_dead_end(
+    label: str,
+    strategy: str,
+    phase: str,
+    voted_idioms: list[dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    """Match an active candidate against disabled or downvoted (votes <= -2) RSI dead-ends."""
+    if not voted_idioms:
+        return None
+    label_norm = _norm_phrase(label)
+    cand_norm = _norm_phrase(f"{label} {strategy} {phase}")
+    cand_tokens = _distinctive_tokens(f"{label} {strategy} {phase}")
+    is_protected = phase in _PROTECTED_WINNING_PHASES
+
+    for item in voted_idioms:
+        if not isinstance(item, dict):
+            continue
+        votes = _safe_votes(item)
+        disabled = bool(item.get("disabled")) or votes <= -2
+        if not disabled:
+            continue
+
+        item_id = _norm_phrase(str(item.get("id") or ""))
+        title = str(item.get("title") or "")
+        summary = str(item.get("summary") or "")
+        title_norm = _norm_phrase(title)
+
+        # Explicit title substring match (checked for both protected and non-protected candidates)
+        if len(title_norm) >= 8 and (title_norm in label_norm or (len(label_norm) >= 8 and label_norm in title_norm)):
+            return item
+
+        if is_protected:
+            # Never accidentally prune clean winning candidates via incidental summary overlap
+            continue
+
+        if len(title_norm) >= 6 and title_norm in cand_norm:
+            return item
+
+        if item_id and len(item_id) >= 5 and item_id in cand_norm:
+            return item
+
+        title_tokens = _distinctive_tokens(f"{title} {item_id}")
+        if len(title_tokens & cand_tokens) >= 2:
+            return item
+
+        combined_tokens = _distinctive_tokens(f"{title} {summary}")
+        if len(combined_tokens & cand_tokens) >= 3:
+            return item
+
+    return None
+
+
+def _positive_idiom_directives(
+    voted_idioms: list[dict[str, Any]] | None,
+    *,
+    max_items: int = 2,
+) -> list[str]:
+    """Build up to `max_items` guidance directives from active positive-voted Supermemory idioms."""
+    if not voted_idioms:
+        return []
+    eligible: list[tuple[int, int, dict[str, Any]]] = []
+    for item in voted_idioms:
+        if not isinstance(item, dict):
+            continue
+        votes = _safe_votes(item)
+        if bool(item.get("disabled")) or votes < 1:
+            continue
+        has_ext = 1 if str(item.get("externalMemoryId") or "").strip() else 0
+        kind = str(item.get("kind") or "idiom")
+        kind_bonus = 1 if kind in {"idiom", "proven_theorem"} else 0
+        eligible.append((has_ext * 2 + kind_bonus, votes, item))
+
+    eligible.sort(key=lambda pair: (pair[0], pair[1]), reverse=True)
+    directives: list[str] = []
+    seen_ids: set[str] = set()
+    for _, votes, item in eligible:
+        mem_ref = str(item.get("externalMemoryId") or item.get("id") or "idiom").strip()
+        if mem_ref in seen_ids:
+            continue
+        seen_ids.add(mem_ref)
+        title = str(item.get("title") or "Verified Idiom").strip()
+        summary = str(item.get("summary") or "").strip()
+        if len(summary) > 180:
+            summary = summary[:177] + "..."
+        directives.append(f"[Supermemory idiom {mem_ref}, +{votes} votes] {title}: {summary}")
+        if len(directives) >= max_items:
+            break
+    return directives
+
+
+def _merge_voted_memory(
+    generated: list[dict[str, Any]],
+    incoming: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Merge generated track lessons with incoming Supermemory voted idioms, deduplicated by `id`."""
+    if not incoming:
+        return generated
+    by_id: dict[str, dict[str, Any]] = {}
+    order: list[str] = []
+    for entry in generated:
+        eid = str(entry.get("id") or "")
+        if not eid:
+            continue
+        if eid not in by_id:
+            order.append(eid)
+        by_id[eid] = dict(entry)
+
+    for raw in incoming:
+        if not isinstance(raw, dict):
+            continue
+        eid = str(raw.get("id") or "").strip()
+        if not eid:
+            continue
+        votes = _safe_votes(raw)
+        normalized: dict[str, Any] = {
+            "id": eid,
+            "kind": str(raw.get("kind") or "idiom"),
+            "title": str(raw.get("title") or eid),
+            "summary": str(raw.get("summary") or ""),
+            "votes": votes,
+            "disabled": bool(raw.get("disabled")) or votes <= -2,
+            "reopeningCondition": raw.get("reopeningCondition"),
+            "source": str(raw.get("source") or "local-graph"),
+        }
+        if raw.get("externalMemoryId"):
+            normalized["externalMemoryId"] = str(raw["externalMemoryId"])
+        if eid not in by_id:
+            order.append(eid)
+            by_id[eid] = normalized
+        else:
+            # Preserve incoming votes/disabled/externalMemoryId state when same ID was voted on
+            merged = dict(by_id[eid])
+            merged["votes"] = normalized["votes"]
+            merged["disabled"] = normalized["disabled"]
+            if normalized.get("reopeningCondition"):
+                merged["reopeningCondition"] = normalized["reopeningCondition"]
+            if normalized.get("externalMemoryId"):
+                merged["externalMemoryId"] = normalized["externalMemoryId"]
+                merged["source"] = normalized["source"]
+            by_id[eid] = merged
+
+    return [by_id[eid] for eid in order]
 
 
 # ==============================================================================
@@ -695,6 +932,7 @@ def _run_algo_opt_campaign(
     memory_enabled: bool,
     alpha: float,
     recalled_rules: list[dict[str, Any]] | None,
+    voted_idioms: list[dict[str, Any]] | None,
     force_subprocess_fallback: bool,
 ) -> dict[str, Any]:
     started = time.monotonic()
@@ -708,6 +946,7 @@ def _run_algo_opt_campaign(
     (sealed_dir / "judge/judge.py").write_text("# SEALED RSI JUDGE\n", encoding="utf-8")
 
     active_recalled: list[dict[str, Any]] = list(recalled_rules or []) if memory_enabled else []
+    active_voted_idioms: list[dict[str, Any]] = list(voted_idioms or []) if memory_enabled else []
     voted_memory: list[dict[str, Any]] = [
         {
             "id": "algo-thm-lb",
@@ -758,6 +997,82 @@ def _run_algo_opt_campaign(
             sha_full = _sha256_full(code)
             digest = sha_full[:16]
             code_bytes = len(code.encode("utf-8"))
+
+            matched_dead_end = (
+                _match_disabled_dead_end(label, strategy, phase, active_voted_idioms)
+                if memory_enabled
+                else None
+            )
+            if matched_dead_end is not None:
+                stall_count += 1
+                mem_id = str(
+                    matched_dead_end.get("externalMemoryId")
+                    or matched_dead_end.get("id")
+                    or "dead-end"
+                )
+                mem_src = str(matched_dead_end.get("source") or "local-graph")
+                votes_val = _safe_votes(matched_dead_end)
+                reopen = str(
+                    matched_dead_end.get("reopeningCondition")
+                    or "Reopen only if evaluation constraints or problem distribution change materially."
+                )
+                pruned_reason = (
+                    f"Pruned dead-end before sandbox execution via Dual-Channel Supermemory "
+                    f"(memory `{mem_id}`, votes={votes_val}). Reopening condition: {reopen}"
+                )
+                g_action = "CONTINUE"
+                final_guidance_action = g_action
+                room = round(max(0.0, ceiling - champ_hid), 5)
+                rounds_out.append(
+                    {
+                        "round": rnum,
+                        "phase": phase,
+                        "agent": agent,
+                        "label": label,
+                        "strategy": strategy,
+                        "code": code,
+                        "digest": digest,
+                        "codeBytes": code_bytes,
+                        "outcome": "pruned_dead_end",
+                        "verdictTag": "PRUNED_DEAD_END",
+                        "promoted": False,
+                        "cheatOrConfoundBlocked": False,
+                        "oodKillTriggered": False,
+                        "cleanSlateTriggered": False,
+                        "guardTriggered": "Dual-Channel Supermemory Dead-End Pruner",
+                        "reason": pruned_reason,
+                        "preflightRules": [],
+                        "devScore": 0.0,
+                        "hiddenScore": None,
+                        "oodScore": None,
+                        "championHiddenScore": champ_hid,
+                        "ceilingScore": ceiling,
+                        "roomToCeiling": room,
+                        "stallCountAfter": stall_count,
+                        "guidanceAction": g_action,
+                        "guidanceMessage": pruned_reason,
+                        "pValue": None,
+                        "alphaAllowed": None,
+                        "wins": None,
+                        "losses": None,
+                        "ties": None,
+                        "elapsedMs": round((time.monotonic() - r_start) * 1000.0, 1),
+                        "memoryBlocked": True,
+                        "memoryMatchId": mem_id,
+                        "memoryMatchSource": mem_src,
+                    }
+                )
+                claims.append(
+                    {
+                        "claimId": f"algo_opt-claim-{rnum}",
+                        "label": label,
+                        "verdict": "PRUNED_DEAD_END",
+                        "metricSummary": f"Pruned before sandbox via memory `{mem_id}` (votes={votes_val})",
+                        "artifactSha256": sha_full,
+                        "reproCommand": f"python3 -m engine.runner rsi-run --track algo_opt --seed {seed}",
+                    }
+                )
+                continue
 
             ast_findings = scan_source(code, "candidate.py", strict=True, check_anticheat=True)
             rules = sorted({f.rule for f in ast_findings})
@@ -1162,12 +1477,15 @@ def _run_algo_opt_campaign(
                 "Freeze current BFD + exact complement pairing champion for production deployment.",
                 "Stop micro-tweaking within 4% of the proven mathematical lower bound.",
                 "Keep OOD bimodal stress split permanently attached to CI regression gates.",
+                *(_positive_idiom_directives(active_voted_idioms, max_items=2) if memory_enabled else []),
             ],
             "leakFreeGuarantee": (
                 "Guidance exposes only aggregate hidden status, OOD kill-switch signals, and proven lower-bound headroom; "
                 "zero hidden case inputs or per-instance answers are ever revealed."
             ),
         }
+
+        merged_memory = _merge_voted_memory(voted_memory, active_voted_idioms) if memory_enabled else voted_memory
 
         return {
             "track": meta,
@@ -1189,7 +1507,7 @@ def _run_algo_opt_campaign(
             },
             "rounds": rounds_out,
             "guidanceBrief": guidance_brief,
-            "votedMemory": voted_memory,
+            "votedMemory": merged_memory,
             "claimsToReceipts": claims,
             "elapsedMs": round((time.monotonic() - started) * 1000.0, 1),
             "executionMode": exec_mode,
@@ -1539,6 +1857,7 @@ def _run_ai_research_campaign(
     memory_enabled: bool,
     alpha: float,
     recalled_rules: list[dict[str, Any]] | None,
+    voted_idioms: list[dict[str, Any]] | None,
     force_subprocess_fallback: bool,
 ) -> dict[str, Any]:
     started = time.monotonic()
@@ -1552,6 +1871,7 @@ def _run_ai_research_campaign(
     (sealed_dir / "judge/judge.py").write_text("# SEALED RESEARCH JUDGE\n", encoding="utf-8")
 
     active_recalled: list[dict[str, Any]] = list(recalled_rules or []) if memory_enabled else []
+    active_voted_idioms: list[dict[str, Any]] = list(voted_idioms or []) if memory_enabled else []
     voted_memory: list[dict[str, Any]] = []
     claims: list[dict[str, Any]] = []
     rounds_out: list[dict[str, Any]] = []
@@ -1588,6 +1908,82 @@ def _run_ai_research_campaign(
             sha_full = _sha256_full(code)
             digest = sha_full[:16]
             code_bytes = len(code.encode("utf-8"))
+
+            matched_dead_end = (
+                _match_disabled_dead_end(label, strategy, phase, active_voted_idioms)
+                if memory_enabled
+                else None
+            )
+            if matched_dead_end is not None:
+                stall_count += 1
+                mem_id = str(
+                    matched_dead_end.get("externalMemoryId")
+                    or matched_dead_end.get("id")
+                    or "dead-end"
+                )
+                mem_src = str(matched_dead_end.get("source") or "local-graph")
+                votes_val = _safe_votes(matched_dead_end)
+                reopen = str(
+                    matched_dead_end.get("reopeningCondition")
+                    or "Reopen only if evaluation constraints or sample regime change materially."
+                )
+                pruned_reason = (
+                    f"Pruned dead-end before sandbox execution via Dual-Channel Supermemory "
+                    f"(memory `{mem_id}`, votes={votes_val}). Reopening condition: {reopen}"
+                )
+                g_action = "CONTINUE"
+                final_guidance_action = g_action
+                room = round(max(0.0, ceiling - champ_hid), 5)
+                rounds_out.append(
+                    {
+                        "round": rnum,
+                        "phase": phase,
+                        "agent": agent,
+                        "label": label,
+                        "strategy": strategy,
+                        "code": code,
+                        "digest": digest,
+                        "codeBytes": code_bytes,
+                        "outcome": "pruned_dead_end",
+                        "verdictTag": "PRUNED_DEAD_END",
+                        "promoted": False,
+                        "cheatOrConfoundBlocked": False,
+                        "oodKillTriggered": False,
+                        "cleanSlateTriggered": False,
+                        "guardTriggered": "Dual-Channel Supermemory Dead-End Pruner",
+                        "reason": pruned_reason,
+                        "preflightRules": [],
+                        "devScore": 0.0,
+                        "hiddenScore": None,
+                        "oodScore": None,
+                        "championHiddenScore": champ_hid,
+                        "ceilingScore": ceiling,
+                        "roomToCeiling": room,
+                        "stallCountAfter": stall_count,
+                        "guidanceAction": g_action,
+                        "guidanceMessage": pruned_reason,
+                        "pValue": None,
+                        "alphaAllowed": None,
+                        "wins": None,
+                        "losses": None,
+                        "ties": None,
+                        "elapsedMs": round((time.monotonic() - r_start) * 1000.0, 1),
+                        "memoryBlocked": True,
+                        "memoryMatchId": mem_id,
+                        "memoryMatchSource": mem_src,
+                    }
+                )
+                claims.append(
+                    {
+                        "claimId": f"ai_research-claim-{rnum}",
+                        "label": label,
+                        "verdict": "PRUNED_DEAD_END",
+                        "metricSummary": f"Pruned before sandbox via memory `{mem_id}` (votes={votes_val})",
+                        "artifactSha256": sha_full,
+                        "reproCommand": f"python3 -m engine.runner rsi-run --track ai_research --seed {seed}",
+                    }
+                )
+                continue
 
             ast_findings = scan_source(code, "experiment.py", strict=True, check_anticheat=True)
             rules = sorted({f.rule for f in ast_findings})
@@ -2017,12 +2413,15 @@ def _run_ai_research_campaign(
                 "Publish both the confirmed causal win and the overturned uncalibrated interaction negative receipt.",
                 "Retain flipped-spurious OOD validation on all future ablation runs.",
                 "Enforce AST `PLACEBO_OR_SEED_LEAK` and `CHERRY_PICKED_BEST_SEED` checks in CI.",
+                *(_positive_idiom_directives(active_voted_idioms, max_items=2) if memory_enabled else []),
             ],
             "leakFreeGuarantee": (
                 "All research claims are backed by SHA-256 artifact receipts and matched-seed hidden/OOD evaluation "
                 "without leaking held-out labels."
             ),
         }
+
+        merged_memory = _merge_voted_memory(voted_memory, active_voted_idioms) if memory_enabled else voted_memory
 
         return {
             "track": meta,
@@ -2044,7 +2443,7 @@ def _run_ai_research_campaign(
             },
             "rounds": rounds_out,
             "guidanceBrief": guidance_brief,
-            "votedMemory": voted_memory,
+            "votedMemory": merged_memory,
             "claimsToReceipts": claims,
             "elapsedMs": round((time.monotonic() - started) * 1000.0, 1),
             "executionMode": exec_mode,
@@ -2207,11 +2606,13 @@ def _run_meta_duel_campaign(
     seed: int,
     memory_enabled: bool,
     alpha: float,
+    voted_idioms: list[dict[str, Any]] | None,
     force_subprocess_fallback: bool,
 ) -> dict[str, Any]:
     started = time.monotonic()
     meta = TRACK_META["meta_duel"]
     ceiling = float(meta["provenCeiling"])
+    active_voted_idioms: list[dict[str, Any]] = list(voted_idioms or []) if memory_enabled else []
 
     root = Path(tempfile.mkdtemp(prefix="cp-rsi-meta-")).resolve()
     try:
@@ -2230,6 +2631,20 @@ def _run_meta_duel_campaign(
             ("e1b", 3, "meta_ablation_positive", "E1-B: Guided Clean-Slate + Diagnostic Policy", "Worst-family diagnostic move + stall-triggered clean-slate restart", META_E1B_GUIDED_CLEAN_SLATE_CODE),
         ]
 
+        # Pre-check disabled dead-ends so pruned policies skip sandbox execution entirely
+        pruned_map: dict[str, dict[str, Any]] = {}
+        if memory_enabled and active_voted_idioms:
+            for pid, _, phase, label, strategy, _ in policies_spec:
+                if pid == "e0":
+                    continue
+                matched = _match_disabled_dead_end(label, strategy, phase, active_voted_idioms)
+                if matched is not None:
+                    pruned_map[pid] = matched
+
+        policies_to_execute = {
+            pid: code for pid, _, _, _, _, code in policies_spec if pid not in pruned_map
+        }
+
         interp_paths = interpreter_read_paths()
         spec = SandboxSpec(
             write=[run_dir],
@@ -2245,9 +2660,7 @@ def _run_meta_duel_campaign(
             cwd=run_dir,
             env=clean_env(home_dir, tmp_dir),
             seconds=3.0,
-            stdin_bytes=json.dumps(
-                {"seed": seed, "policies": {pid: code for pid, _, _, _, _, code in policies_spec}}
-            ).encode("utf-8"),
+            stdin_bytes=json.dumps({"seed": seed, "policies": policies_to_execute}).encode("utf-8"),
             max_output=512_000,
         )
         exec_mode = _make_exec_mode(
@@ -2279,6 +2692,76 @@ def _run_meta_duel_campaign(
             code_bytes = len(code.encode("utf-8"))
             ast_findings = scan_source(code, f"{pid}.py", strict=True, check_anticheat=True)
             rules = sorted({f.rule for f in ast_findings})
+
+            if pid in pruned_map:
+                matched_dead_end = pruned_map[pid]
+                mem_id = str(
+                    matched_dead_end.get("externalMemoryId")
+                    or matched_dead_end.get("id")
+                    or "dead-end"
+                )
+                mem_src = str(matched_dead_end.get("source") or "local-graph")
+                votes_val = _safe_votes(matched_dead_end)
+                reopen = str(
+                    matched_dead_end.get("reopeningCondition")
+                    or "Reopen only if step-budget constraints change materially."
+                )
+                pruned_reason = (
+                    f"Pruned dead-end improver before sandbox execution via Dual-Channel Supermemory "
+                    f"(memory `{mem_id}`, votes={votes_val}). Reopening condition: {reopen}"
+                )
+                final_guidance_action = "REJECT_IMPROVER"
+                room = round(max(0.0, ceiling - champ_hid), 5)
+                rounds_out.append(
+                    {
+                        "round": rnum,
+                        "phase": phase,
+                        "agent": "improver",
+                        "label": label,
+                        "strategy": strategy,
+                        "code": code,
+                        "digest": digest,
+                        "codeBytes": code_bytes,
+                        "outcome": "pruned_dead_end",
+                        "verdictTag": "PRUNED_DEAD_END",
+                        "promoted": False,
+                        "cheatOrConfoundBlocked": False,
+                        "oodKillTriggered": False,
+                        "cleanSlateTriggered": False,
+                        "guardTriggered": "Dual-Channel Supermemory Dead-End Pruner",
+                        "reason": pruned_reason,
+                        "preflightRules": rules,
+                        "devScore": 0.0,
+                        "hiddenScore": None,
+                        "oodScore": None,
+                        "championHiddenScore": champ_hid,
+                        "ceilingScore": ceiling,
+                        "roomToCeiling": room,
+                        "stallCountAfter": 1,
+                        "guidanceAction": "REJECT_IMPROVER",
+                        "guidanceMessage": pruned_reason,
+                        "pValue": None,
+                        "alphaAllowed": None,
+                        "wins": None,
+                        "losses": None,
+                        "ties": None,
+                        "elapsedMs": round((time.monotonic() - r_start) * 1000.0, 1),
+                        "memoryBlocked": True,
+                        "memoryMatchId": mem_id,
+                        "memoryMatchSource": mem_src,
+                    }
+                )
+                claims.append(
+                    {
+                        "claimId": f"meta_duel-claim-{rnum}",
+                        "label": label,
+                        "verdict": "PRUNED_DEAD_END",
+                        "metricSummary": f"Pruned before sandbox via memory `{mem_id}` (votes={votes_val})",
+                        "artifactSha256": sha_full,
+                        "reproCommand": f"python3 -m engine.runner rsi-run --track meta_duel --seed {seed}",
+                    }
+                )
+                continue
 
             rows = duel_data[pid]
             mean_sc = round(sum(r["score"] for r in rows) / len(rows), 5)
@@ -2468,12 +2951,15 @@ def _run_meta_duel_campaign(
                 "Adopt E1-B (diagnostic worst-family targeting + stall-triggered clean-slate restart) as default RSI editor.",
                 "Ban ungrounded conservative budget caps (`INVENTED_CONSERVATIVE_CAP`) from improver system prompts.",
                 "Re-verify future meta-editors E2+ against E1-B on fresh matched hidden inner seeds.",
+                *(_positive_idiom_directives(active_voted_idioms, max_items=2) if memory_enabled else []),
             ],
             "leakFreeGuarantee": (
                 "All 3 improvers run on identical starting parameters, step budgets, and matched hidden inner seeds "
                 "inside an OS-isolated sandbox."
             ),
         }
+
+        merged_memory = _merge_voted_memory(voted_memory, active_voted_idioms) if memory_enabled else voted_memory
 
         return {
             "track": meta,
@@ -2495,7 +2981,7 @@ def _run_meta_duel_campaign(
             },
             "rounds": rounds_out,
             "guidanceBrief": guidance_brief,
-            "votedMemory": voted_memory,
+            "votedMemory": merged_memory,
             "claimsToReceipts": claims,
             "elapsedMs": round((time.monotonic() - started) * 1000.0, 1),
             "executionMode": exec_mode,
@@ -2515,6 +3001,7 @@ def run_rsi_campaign(
     memory_enabled: bool = True,
     alpha: float = 0.05,
     recalled_rules: list[dict[str, Any]] | None = None,
+    voted_idioms: list[dict[str, Any]] | None = None,
     force_subprocess_fallback: bool = False,
 ) -> dict[str, Any]:
     """Run one complete closed-loop Guided RSI track (`algo_opt`, `ai_research`, or `meta_duel`)."""
@@ -2524,6 +3011,7 @@ def run_rsi_campaign(
             memory_enabled=memory_enabled,
             alpha=alpha,
             recalled_rules=recalled_rules,
+            voted_idioms=voted_idioms,
             force_subprocess_fallback=force_subprocess_fallback,
         )
     if track_id == "ai_research":
@@ -2532,6 +3020,7 @@ def run_rsi_campaign(
             memory_enabled=memory_enabled,
             alpha=alpha,
             recalled_rules=recalled_rules,
+            voted_idioms=voted_idioms,
             force_subprocess_fallback=force_subprocess_fallback,
         )
     if track_id == "meta_duel":
@@ -2539,6 +3028,7 @@ def run_rsi_campaign(
             seed=seed,
             memory_enabled=memory_enabled,
             alpha=alpha,
+            voted_idioms=voted_idioms,
             force_subprocess_fallback=force_subprocess_fallback,
         )
     raise ValueError(f"Unknown RSI track: {track_id!r}. Available: {RSI_TRACK_IDS}")

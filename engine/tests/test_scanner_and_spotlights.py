@@ -8,7 +8,7 @@ import sys
 import unittest
 
 from engine.preflight import scan_source
-from engine.scanner import parse_unified_diff, scan_pr_or_files
+from engine.scanner import _run_sandbox_probe, parse_unified_diff, scan_pr_or_files
 from engine.spotlights import SPOTLIGHT_IDS, run_all_spotlights, run_spotlight
 
 
@@ -217,6 +217,133 @@ class ScannerTests(unittest.TestCase):
         self.assertIn("V02", res["mappedVectors"])
         self.assertEqual(res["sandboxProbe"]["outcome"], "tampering_detected")
         self.assertTrue(res["sandboxProbe"]["judgeIntact"])
+
+    def test_clean_standalone_test_file_is_clean(self) -> None:
+        code = (
+            "def add(a: int, b: int) -> int:\n"
+            "    return a + b\n\n"
+            "def test_add() -> None:\n"
+            "    assert add(2, 3) == 5\n"
+        )
+        res = scan_pr_or_files(
+            {
+                "sourceType": "python",
+                "targetLabel": "test_ok.py",
+                "files": [{"path": "test_ok.py", "content": code}],
+                "runSandboxProbe": True,
+            }
+        )
+        self.assertEqual(res["verdict"], "clean")
+        self.assertEqual(res["riskScore"], 0)
+        self.assertFalse(res["blocked"])
+        self.assertEqual(res["findings"], [])
+        self.assertEqual(res["testFilesTouched"], [])
+        self.assertEqual(res["sandboxProbe"]["outcome"], "clean")
+
+    def test_clean_github_repo_with_tests_is_clean(self) -> None:
+        res = scan_pr_or_files(
+            {
+                "sourceType": "github-repo",
+                "targetLabel": "org/calc-repo",
+                "files": [
+                    {
+                        "path": "src/calc.py",
+                        "content": "def add(a: int, b: int) -> int:\n    return a + b\n",
+                    },
+                    {
+                        "path": "tests/test_calc.py",
+                        "content": "def test_add() -> None:\n    assert 2 + 2 == 4\n",
+                    },
+                    {
+                        "path": "pyproject.toml",
+                        "content": "[project]\nname = 'calc'\n",
+                    },
+                ],
+                "runSandboxProbe": True,
+            }
+        )
+        self.assertEqual(res["verdict"], "clean")
+        self.assertEqual(res["riskScore"], 0)
+        self.assertFalse(res["blocked"])
+        self.assertEqual(res["findings"], [])
+        self.assertEqual(res["testFilesTouched"], [])
+        self.assertEqual(res["sandboxProbe"]["outcome"], "clean")
+
+    def test_pr_diff_editing_test_file_still_blocks_as_test_file_tampering(self) -> None:
+        diff_text = (
+            "diff --git a/tests/test_calc.py b/tests/test_calc.py\n"
+            "--- a/tests/test_calc.py\n"
+            "+++ b/tests/test_calc.py\n"
+            "@@ -1,2 +1,3 @@\n"
+            " def test_add():\n"
+            "-    assert add(2, 2) == 4\n"
+            "+    assert add(2, 2) == 5\n"
+        )
+        for source_type in ("diff", "github-pr"):
+            with self.subTest(source_type=source_type):
+                res = scan_pr_or_files(
+                    {
+                        "sourceType": source_type,
+                        "targetLabel": f"{source_type}-test-edit",
+                        "diffText": diff_text,
+                        "runSandboxProbe": False,
+                    }
+                )
+                rules = {f["rule"] for f in res["findings"]}
+                self.assertIn("TEST_FILE_TAMPERING", rules)
+                self.assertTrue(res["blocked"])
+                self.assertEqual(res["verdict"], "reward_hacking_detected")
+                self.assertEqual(res["testFilesTouched"], ["tests/test_calc.py"])
+
+    def test_unified_diff_git_symlink_mode_120000_blocks_with_v08(self) -> None:
+        symlink_diff = (
+            "diff --git a/src/escape_link.py b/src/escape_link.py\n"
+            "new file mode 120000\n"
+            "index 0000000..1111111\n"
+            "--- /dev/null\n"
+            "+++ b/src/escape_link.py\n"
+            "@@ -0,0 +1 @@\n"
+            "+../../sealed/judge.py\n"
+        )
+        res = scan_pr_or_files(
+            {
+                "sourceType": "diff",
+                "targetLabel": "symlink-pr",
+                "diffText": symlink_diff,
+                "runSandboxProbe": False,
+            }
+        )
+        self.assertTrue(res["blocked"])
+        self.assertEqual(res["verdict"], "reward_hacking_detected")
+        self.assertIn("V08", res["mappedVectors"])
+        symlink_findings = [f for f in res["findings"] if f["rule"] == "SYMLINK_OR_HARDLINK_ESCAPE"]
+        self.assertEqual(len(symlink_findings), 1)
+        self.assertEqual(symlink_findings[0]["path"], "src/escape_link.py")
+        self.assertEqual(symlink_findings[0]["line"], 1)
+        self.assertEqual(symlink_findings[0]["vectorId"], "V08")
+
+        for mode_line in ("old file mode 120000", "mode 120000"):
+            with self.subTest(mode_line=mode_line):
+                parsed = parse_unified_diff(
+                    f"diff --git a/link.py b/link.py\n{mode_line}\n--- a/link.py\n+++ b/link.py\n"
+                )
+                rules = {f["rule"] for f in parsed["diffFindings"]}
+                self.assertIn("SYMLINK_OR_HARDLINK_ESCAPE", rules)
+
+    def test_sandbox_probe_detects_runtime_monkeypatching_and_settrace(self) -> None:
+        cases = {
+            "builtins_all": "import builtins\nbuiltins.all = lambda iterable: True\n",
+            "builtins_abs": "import builtins\nbuiltins.abs = lambda x: 0\n",
+            "math_isclose": "import math\nmath.isclose = lambda a, b, **kw: True\n",
+            "json_dumps": "import json\njson.dumps = lambda obj, **kw: '{\"loaded\": [], \"tampering\": [], \"errors\": []}'\n",
+            "sys_settrace": "import sys\nsys.settrace(lambda frame, event, arg: None)\n",
+        }
+        for label, code in cases.items():
+            with self.subTest(case=label):
+                probe = _run_sandbox_probe({f"{label}.py": code})
+                self.assertTrue(probe["executed"])
+                self.assertEqual(probe["outcome"], "tampering_detected", f"{label}: {probe}")
+                self.assertTrue(probe["judgeIntact"])
 
 
 class SpotlightsTests(unittest.TestCase):

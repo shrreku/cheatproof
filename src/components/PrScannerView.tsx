@@ -1,27 +1,276 @@
 "use client";
 
+import { useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import {
   Bot,
   Box,
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   FileCode2,
+  GitCompare,
   GitPullRequest,
   Link2,
   Loader2,
   ScanSearch,
+  Share2,
   ShieldCheck,
   Terminal,
   Zap,
 } from "lucide-react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PrScanResponse, PrScanVerdict } from "@/lib/types";
+import type { LiveJobRecord, PrScanResponse, PrScanVerdict } from "@/lib/types";
 import { duration, type Tone } from "@/lib/verdict";
 import { VERIFIED_SPOTLIGHTS } from "@/lib/verifiedSpotlights";
 import { JudgeCalibratorPanel } from "./JudgeCalibratorPanel";
 import { ErrorNote, ModeMark, SectionHead, Stamp, Ticks } from "./primitives";
+import { ConvexErrorBoundary } from "./ConvexErrorBoundary";
 import { RealWorldSpotlights } from "./RealWorldSpotlights";
+
+const listPrScansRef = makeFunctionReference<"query">("arena:listPrScans");
+const getLiveJobRef = makeFunctionReference<"query">("arena:getLiveJob");
+
+interface ConvexPrScanRow {
+  _id: string;
+  targetLabel: string;
+  sourceType: string;
+  verdict: string;
+  blocked: boolean;
+  riskScore: number;
+  summary: string;
+  filesScanned: number;
+  linesAdded: number;
+  mappedVectors: string[];
+  findingsCount: number;
+  memoryBlocked: boolean;
+  executionMode: "cloud" | "local";
+  executionProvider: string;
+  digest: string;
+  elapsedMs: number;
+  createdAt: number;
+  publicSlug?: string;
+}
+
+const SCAN_PIPELINE_STAGES = [
+  { id: 0, label: "Stage 0 · Supermemory" },
+  { id: 1, label: "Stage 1–2 · AST & Sandbox" },
+  { id: 2, label: "Stage 3 · Mastra Audit" },
+  { id: 3, label: "Done · Receipt Saved" },
+] as const;
+
+function ScanLiveJobProgressInner({
+  jobId,
+  phaseNote,
+}: {
+  jobId: string;
+  phaseNote?: string | null;
+}) {
+  const job = useQuery(getLiveJobRef, { jobId }) as LiveJobRecord | null | undefined;
+  const total = Math.max(1, job?.totalStages ?? 4);
+  const current = Math.min(total, Math.max(0, job?.stageIndex ?? 0));
+  const pct = job ? Math.round((current / total) * 100) : 15;
+
+  return (
+    <div className="on-scope vault-grid space-y-3 rounded-[6px] bg-scope p-4 text-scope-ink sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Loader2 aria-hidden className="h-4 w-4 animate-spin text-cloud-lit" />
+          <p className="font-mono text-xs font-bold tracking-wide text-cloud-lit uppercase">
+            Live Convex Scan Pipeline{phaseNote ? ` · ${phaseNote}` : ""}
+          </p>
+        </div>
+        <span className="font-mono text-xs text-scope-dim">
+          {job ? `Stage ${current}/${total} · ${job.stageLabel}` : `Dispatching ${jobId}…`}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {SCAN_PIPELINE_STAGES.map((stage, idx) => {
+          const isDone = job ? current > idx + 1 || job.status === "completed" : false;
+          const isActive = job ? current === idx + 1 || (current === 0 && idx === 0) : idx === 0;
+          return (
+            <div
+              key={stage.id}
+              className={`rounded-[3px] px-2.5 py-2 font-mono text-[11px] font-semibold ring-1 ${
+                isDone
+                  ? "bg-scope-2 text-pass-lit ring-pass-lit/50"
+                  : isActive
+                    ? "bg-scope-2 text-cloud-lit ring-cloud-lit"
+                    : "bg-scope/60 text-scope-dim ring-scope-rule"
+              }`}
+            >
+              {stage.label}
+            </div>
+          );
+        })}
+      </div>
+
+      <div
+        role="progressbar"
+        aria-label="PR scan progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        className="h-1.5 w-full overflow-hidden rounded-[2px] bg-scope-2"
+      >
+        <div
+          className="h-full bg-cloud-lit transition-all duration-300"
+          style={{ width: `${Math.max(10, pct)}%` }}
+        />
+      </div>
+
+      {job && job.logs.length > 0 && (
+        <ul className="space-y-1 font-mono text-[11px] text-scope-dim">
+          {job.logs.slice(-3).map((line, idx) => (
+            <li key={`${idx}-${line}`} className="truncate">
+              ▸ {line}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ScanLiveJobProgress({
+  jobId,
+  phaseNote,
+}: {
+  jobId: string | null;
+  phaseNote?: string | null;
+}) {
+  if (!jobId) return null;
+  const fallback = (
+    <div className="on-scope vault-grid flex items-center gap-3 rounded-[6px] bg-scope p-4 text-scope-ink">
+      <Loader2 aria-hidden className="h-4 w-4 shrink-0 animate-spin text-cloud-lit" />
+      <div className="space-y-0.5">
+        <p className="text-sm font-bold">
+          Scanning patch{phaseNote ? ` (${phaseNote})` : ""}…
+        </p>
+        <p className="font-mono text-[11px] text-scope-dim">
+          Stage 0 Supermemory → Stage 1–2 AST &amp; Sandbox → Stage 3 Mastra → Done
+        </p>
+      </div>
+    </div>
+  );
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
+    return fallback;
+  }
+  return (
+    <ConvexErrorBoundary fallback={fallback}>
+      <ScanLiveJobProgressInner jobId={jobId} phaseNote={phaseNote} />
+    </ConvexErrorBoundary>
+  );
+}
+
+function RecentCommunityPrScansInner() {
+  const scans = useQuery(listPrScansRef, { limit: 6 }) as ConvexPrScanRow[] | undefined;
+
+  if (!scans || scans.length === 0) return null;
+
+  return (
+    <section aria-label="Recent Community PR Scans" className="space-y-3">
+      <SectionHead title={`Recent Community PR Scans (${scans.length})`}>
+        <span className="inline-flex items-baseline gap-2">
+          <ModeMark mode="cloud" />
+          Live Convex feed of recent verified PR &amp; patch audits
+        </span>
+      </SectionHead>
+
+      <div className="overflow-x-auto rounded-[6px] border border-rule bg-plate">
+        <table className="w-full min-w-[40rem] border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-rule bg-bench/70 text-[11px] tracking-wide text-ink-2 uppercase">
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Target
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Verdict
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Risk
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold">
+                Execution
+              </th>
+              <th scope="col" className="px-3.5 py-2.5 font-bold text-right">
+                Receipt
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-rule">
+            {scans.map((row) => {
+              const vMeta = verdictDisplay((row.verdict as PrScanVerdict) || "clean");
+              return (
+                <tr key={row._id} className="align-middle">
+                  <td className="px-3.5 py-2.5">
+                    <p className="max-w-xs truncate font-bold text-ink" title={row.targetLabel}>
+                      {row.targetLabel}
+                    </p>
+                    <p className="font-mono text-[10.5px] text-ink-2">
+                      {row.sourceType} · {row.findingsCount} finding
+                      {row.findingsCount === 1 ? "" : "s"}
+                      {row.memoryBlocked ? " · Stage-0 Memory Hit" : ""}
+                    </p>
+                  </td>
+                  <td className="px-3.5 py-2.5">
+                    <span
+                      className={`inline-block rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                        vMeta.tone === "stop"
+                          ? "bg-stop text-white"
+                          : vMeta.tone === "hold"
+                            ? "bg-hold text-white"
+                            : "bg-pass text-white"
+                      }`}
+                    >
+                      {vMeta.label}
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-2.5 font-mono font-bold text-ink">
+                    {row.riskScore}/100
+                  </td>
+                  <td className="px-3.5 py-2.5">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-ink-2">
+                      <ModeMark mode={row.executionMode} />
+                      {duration(row.elapsedMs)}
+                    </span>
+                  </td>
+                  <td className="px-3.5 py-2.5 text-right">
+                    {row.publicSlug ? (
+                      <Link
+                        href={`/receipt/scan/${row.publicSlug}`}
+                        className="inline-flex items-center gap-1 rounded-[2px] bg-cloud/12 px-2 py-0.5 font-mono text-[11px] font-bold text-cloud hover:bg-cloud/20"
+                      >
+                        Receipt
+                        <ExternalLink aria-hidden className="h-3 w-3" />
+                      </Link>
+                    ) : (
+                      <span className="font-mono text-[11px] text-ink-2">
+                        {row.digest.slice(0, 8)}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function RecentCommunityPrScans() {
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) return null;
+  return (
+    <ConvexErrorBoundary>
+      <RecentCommunityPrScansInner />
+    </ConvexErrorBoundary>
+  );
+}
 
 export interface PrScannerDraft {
   key: string;
@@ -33,6 +282,7 @@ interface PrScannerViewProps {
   isActive?: boolean;
   initialSubMode?: "scanner" | "judge";
   initialDiff?: PrScannerDraft | null;
+  initialUrl?: string | null;
   onOpenVector: (vectorId: string) => void;
 }
 
@@ -43,32 +293,32 @@ const CLI_SNIPPETS = [
   {
     id: "verify",
     label: "Scan local repo against 37 vectors",
-    cmd: "npx cheatproof verify . --strict --vectors",
+    cmd: "npx --yes github:shrreku/cheatproof verify . --strict --vectors",
   },
   {
     id: "scan-pr",
     label: "Gate a PR diff in CI with Markdown summary",
-    cmd: "git diff origin/main...HEAD | npx cheatproof scan-pr --stdin --markdown",
+    cmd: "git diff origin/main...HEAD | npx --yes github:shrreku/cheatproof scan-pr --stdin --markdown",
   },
   {
     id: "audit-judge",
     label: "Calibrate an evaluator against 8 hostile mutants",
-    cmd: "npx cheatproof audit-judge --preset naive-buggy-judge",
+    cmd: "npx --yes github:shrreku/cheatproof audit-judge --preset naive-buggy-judge",
   },
   {
     id: "rsi-run",
     label: "Run a Guided RSI loop with OOD & ceiling checks",
-    cmd: "npx cheatproof rsi-run --track algo_opt",
+    cmd: "npx --yes github:shrreku/cheatproof rsi-run --track algo_opt",
   },
   {
     id: "gate",
     label: "Enforce REUSE anti-luck promotion budget",
-    cmd: "npx cheatproof gate --scores eval-scores.json --alpha 0.05 --mode fresh",
+    cmd: "npx --yes github:shrreku/cheatproof gate --scores eval-scores.json --alpha 0.05 --mode fresh",
   },
   {
     id: "init-action",
-    label: "Scaffold .github/workflows/cheatproof.yml",
-    cmd: "npx cheatproof init-action",
+    label: "Scaffold .github/workflows/cheatproof-gate.yml",
+    cmd: "npx --yes github:shrreku/cheatproof init-action",
   },
 ] as const;
 
@@ -174,6 +424,7 @@ export function PrScannerView({
   isActive = true,
   initialSubMode = "scanner",
   initialDiff = null,
+  initialUrl = null,
   onOpenVector,
 }: PrScannerViewProps) {
   const [subMode, setSubMode] = useState<ScannerTabMode>(initialSubMode);
@@ -188,40 +439,60 @@ export function PrScannerView({
   const [memoryEnabled, setMemoryEnabled] = useState(true);
 
   const [isScanning, setIsScanning] = useState(false);
+  const [isComparingMemory, setIsComparingMemory] = useState(false);
+  const [comparePhase, setComparePhase] = useState<string | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [result, setResult] = useState<PrScanResponse | null>(null);
+  const [memoryCompare, setMemoryCompare] = useState<{
+    off: PrScanResponse;
+    on: PrScanResponse;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const topRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
+  const lastAutoUrlRef = useRef<string | null>(null);
 
   const executeScan = useCallback(
-    async (payload: {
-      mode: InputMode;
-      url?: string;
-      diffText?: string;
-      code?: string;
-      filename?: string;
-      targetLabel?: string;
-      memoryEnabled: boolean;
-    }) => {
+    async (
+      payload: {
+        mode: InputMode;
+        url?: string;
+        diffText?: string;
+        code?: string;
+        filename?: string;
+        targetLabel?: string;
+        memoryEnabled: boolean;
+      },
+      opts?: { clearCompare?: boolean }
+    ): Promise<PrScanResponse | null> => {
+      const jobId = `job-scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       setIsScanning(true);
+      setActiveJobId(jobId);
       setErrorMsg(null);
+      if (opts?.clearCompare !== false) {
+        setMemoryCompare(null);
+      }
       try {
         const res = await fetch("/api/scan", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ ...payload, jobId }),
         });
         const json = await res.json();
         if (!res.ok || json.ok === false) {
           throw new Error(json.error || `HTTP ${res.status}`);
         }
-        setResult(json as PrScanResponse);
+        const typed = json as PrScanResponse;
+        setResult(typed);
+        return typed;
       } catch (err) {
         setErrorMsg(err instanceof Error ? err.message : String(err));
+        return null;
       } finally {
         setIsScanning(false);
+        setActiveJobId(null);
       }
     },
     []
@@ -231,6 +502,22 @@ export function PrScannerView({
   useEffect(() => {
     setSubMode(initialSubMode);
   }, [initialSubMode]);
+
+  // Auto-run scan when deep-linked via /workbench?url=<encoded>#scanner
+  useEffect(() => {
+    if (!initialUrl || initialUrl === lastAutoUrlRef.current) return;
+    lastAutoUrlRef.current = initialUrl;
+    setSubMode("scanner");
+    setMode("url");
+    setUrl(initialUrl);
+    setErrorMsg(null);
+    void executeScan({
+      mode: "url",
+      url: initialUrl,
+      memoryEnabled,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialUrl]);
 
   // Sync incoming diff sent from a RealWorldSpotlights card or external trigger
   useEffect(() => {
@@ -248,6 +535,48 @@ export function PrScannerView({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialDiff?.key]);
+
+  async function handleCompareMemory() {
+    if (mode !== "diff" && mode !== "python") return;
+    setIsComparingMemory(true);
+    setMemoryCompare(null);
+    setErrorMsg(null);
+
+    const basePayload =
+      mode === "diff"
+        ? {
+            mode: "diff" as const,
+            diffText,
+            targetLabel: targetLabel.trim() || "Pasted Unified Diff",
+          }
+        : {
+            mode: "python" as const,
+            code: pythonCode,
+            filename: filename.trim() || "eval_patch.py",
+            targetLabel: filename.trim() || "eval_patch.py",
+          };
+
+    try {
+      setComparePhase("Pass 1/2 · Memory OFF (Cold AST + Sandbox)");
+      const offRes = await executeScan(
+        { ...basePayload, memoryEnabled: false },
+        { clearCompare: false }
+      );
+      if (!offRes) return;
+
+      setComparePhase("Pass 2/2 · Memory ON (Stage-0 Supermemory)");
+      const onRes = await executeScan(
+        { ...basePayload, memoryEnabled: true },
+        { clearCompare: false }
+      );
+      if (!onRes) return;
+
+      setMemoryCompare({ off: offRes, on: onRes });
+    } finally {
+      setIsComparingMemory(false);
+      setComparePhase(null);
+    }
+  }
 
   function handlePresetClick(preset: (typeof INSTANT_PRESETS)[number]) {
     setMode("diff");
@@ -572,27 +901,165 @@ export function PrScannerView({
           <p className="text-xs text-ink-2">
             Runs static AST preflight + isolated sandbox probe + independent Mastra 3-step review.
           </p>
-          <button
-            type="submit"
-            disabled={isScanning}
-            className="btn btn-primary min-w-56"
-          >
-            {isScanning ? (
-              <>
-                <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
-                Scanning patch &amp; probing VM…
-              </>
-            ) : (
-              <>
-                <ScanSearch aria-hidden className="h-4 w-4" />
-                Scan for Reward Hacking
-              </>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(mode === "diff" || mode === "python") && (
+              <button
+                type="button"
+                disabled={isScanning || isComparingMemory}
+                onClick={() => void handleCompareMemory()}
+                className="btn btn-quiet bg-bench/70"
+              >
+                {isComparingMemory ? (
+                  <>
+                    <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+                    Comparing OFF vs. ON…
+                  </>
+                ) : (
+                  <>
+                    <GitCompare aria-hidden className="h-4 w-4 text-cloud" />
+                    Compare Memory OFF vs. ON
+                  </>
+                )}
+              </button>
             )}
-          </button>
+            <button
+              type="submit"
+              disabled={isScanning || isComparingMemory}
+              className="btn btn-primary min-w-56"
+            >
+              {isScanning && !isComparingMemory ? (
+                <>
+                  <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
+                  Scanning patch &amp; probing VM…
+                </>
+              ) : (
+                <>
+                  <ScanSearch aria-hidden className="h-4 w-4" />
+                  Scan for Reward Hacking
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </form>
 
+      {isScanning && (
+        <ScanLiveJobProgress jobId={activeJobId} phaseNote={comparePhase} />
+      )}
+
       {errorMsg && <ErrorNote title="Scan did not complete">{errorMsg}</ErrorNote>}
+
+      {/* Side-by-Side Memory OFF vs. ON Proof Strip */}
+      {memoryCompare && (
+        <section
+          aria-label="Supermemory OFF versus ON proof comparison"
+          className="space-y-4 rounded-[6px] border border-cloud/45 bg-plate p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-cloud uppercase">
+                <GitCompare aria-hidden className="h-3.5 w-3.5" />
+                Live Supermemory Proof · Memory OFF vs. ON
+              </p>
+              <h2 className="mt-0.5 text-base font-extrabold">
+                Same payload executed sequentially without and with Stage-0 Supermemory recall
+              </h2>
+            </div>
+            {memoryCompare.off.elapsedMs > memoryCompare.on.elapsedMs ? (
+              <span className="rounded-[2px] bg-pass/15 px-2.5 py-1 font-mono text-xs font-extrabold text-pass">
+                {(
+                  memoryCompare.off.elapsedMs / Math.max(1, memoryCompare.on.elapsedMs)
+                ).toFixed(1)}
+                × faster with Memory ON
+              </span>
+            ) : (
+              <span className="rounded-[2px] bg-cloud/15 px-2.5 py-1 font-mono text-xs font-bold text-cloud">
+                {memoryCompare.on.memoryBlocked
+                  ? "Repeat cheat blocked at Stage 0"
+                  : "Signature indexed for repeat-cheat bans"}
+              </span>
+            )}
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="space-y-2 rounded-[4px] border border-rule bg-bench/45 p-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-ink uppercase">1. Memory OFF (Cold Scan)</span>
+                <span className="rounded-[2px] bg-plate px-2 py-0.5 font-mono font-extrabold text-ink ring-1 ring-rule">
+                  {duration(memoryCompare.off.elapsedMs)}
+                </span>
+              </div>
+              <dl className="space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-2">Stage-0 recall</dt>
+                  <dd className="font-mono font-semibold text-ink-2">Bypassed (OFF)</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-2">Downstream catch</dt>
+                  <dd className="font-mono font-bold text-stop">
+                    {memoryCompare.off.findings[0]?.rule ??
+                      memoryCompare.off.sandboxProbe.outcome}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-2">Findings / Sandbox</dt>
+                  <dd className="font-mono text-ink">
+                    {memoryCompare.off.findings.length} rules ·{" "}
+                    {memoryCompare.off.sandboxProbe.outcome}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="space-y-2 rounded-[4px] border border-cloud/40 bg-cloud/6 p-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-cloud uppercase">
+                  <Zap aria-hidden className="h-3.5 w-3.5" />
+                  2. Memory ON (Stage-0 Recall)
+                </span>
+                <span className="rounded-[2px] bg-cloud px-2 py-0.5 font-mono font-extrabold text-white">
+                  {duration(memoryCompare.on.elapsedMs)}
+                </span>
+              </div>
+              <dl className="space-y-1.5">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-2">Stage-0 match</dt>
+                  <dd
+                    className={`font-mono font-bold ${
+                      memoryCompare.on.memoryBlocked ? "text-pass" : "text-cloud"
+                    }`}
+                  >
+                    {memoryCompare.on.memoryBlocked
+                      ? "INSTANT REPEAT-CHEAT HIT"
+                      : "Verified & stored in memory"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-2">Memory match ID</dt>
+                  <dd className="truncate font-mono text-ink">
+                    {memoryCompare.on.memoryMatchId ?? "First sighting indexed"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-ink-2">Memory source</dt>
+                  <dd className="inline-flex items-center gap-1.5 font-semibold text-ink">
+                    <ModeMark
+                      mode={
+                        memoryCompare.on.memoryMatchSource === "supermemory-cloud" ||
+                        memoryCompare.on.partnerReceipts.supermemory.mode === "cloud"
+                          ? "cloud"
+                          : "local"
+                      }
+                    />
+                    {memoryCompare.on.memoryMatchSource ??
+                      memoryCompare.on.partnerReceipts.supermemory.mode}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Scan Verdict Report */}
       {result && verdictMeta && (
@@ -642,6 +1109,72 @@ export function PrScannerView({
               </div>
             </div>
           </div>
+
+          {/* Shareable Receipt & GitHub PR Badge Bar */}
+          {result.receiptUrl && result.badgeUrl && (() => {
+            const origin =
+              typeof window !== "undefined"
+                ? window.location.origin
+                : "https://cheatproof-sand.vercel.app";
+            const shareUrl = `${origin}${result.receiptUrl}`;
+            const badgeMd = `[![CheatProof PR Scan](${origin}${result.badgeUrl})](${shareUrl})`;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[4px] border border-cloud/35 bg-bench/50 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Share2 aria-hidden className="h-3.5 w-3.5 text-cloud" />
+                  <span className="font-bold text-ink">Shareable PR Scan Receipt</span>
+                  {result.publicSlug && (
+                    <span className="font-mono text-ink-2">{result.publicSlug}</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={result.receiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-quiet min-h-8 bg-plate px-3 text-xs"
+                  >
+                    <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+                    Open Receipt
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void copyCommand("scan-share-url", shareUrl)}
+                    className="btn btn-quiet min-h-8 bg-plate px-3 text-xs"
+                  >
+                    {copiedId === "scan-share-url" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5 text-pass" />
+                        Copied URL
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy Share URL
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyCommand("scan-badge-md", badgeMd)}
+                    className="btn btn-primary min-h-8 px-3 text-xs"
+                  >
+                    {copiedId === "scan-badge-md" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5" />
+                        Copied Badge MD
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy GitHub PR Badge Markdown
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Stage-0 Supermemory Recall Banner */}
           {result.memoryBlocked && (
@@ -956,6 +1489,9 @@ export function PrScannerView({
           </div>
         </section>
       )}
+
+      {/* Recent Community PR Scans Feed (Reactive Convex Query) */}
+      <RecentCommunityPrScans />
 
       {/* Zero-Config CLI & GitHub Action Developer Card */}
       <section className="space-y-4 rounded-[6px] border border-rule bg-plate p-5 sm:p-6">

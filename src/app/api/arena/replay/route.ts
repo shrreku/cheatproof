@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { persistReplayToConvex } from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
-import { executeInDaytonaOrLocal, isDaytonaConfigured } from "@/lib/partners/daytona";
+import { isDaytonaConfigured, runEngineCommandInDaytona } from "@/lib/partners/daytona";
 import { captureCheatTelemetry } from "@/lib/partners/sentry";
 import { recordCheatSignatureLesson } from "@/lib/partners/supermemory";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 import type { CheatReplayReceipt } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -16,6 +17,9 @@ const ReplaySchema = z.object({
 });
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "arena-replay", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = ReplaySchema.safeParse(body);
@@ -26,33 +30,25 @@ export async function POST(req: Request) {
       );
     }
 
-    const receipt = await runEngineCommand<CheatReplayReceipt>(
+    let receipt = await runEngineCommand<CheatReplayReceipt>(
       ["replay", "--vector", parsed.data.vectorId],
       { timeoutMs: 25_000 }
     );
 
-    let executionMode = receipt.executionMode;
     const alreadyRanInDaytona =
-      executionMode.mode === "cloud" && Boolean(executionMode.sandboxId);
+      receipt.executionMode.mode === "cloud" && Boolean(receipt.executionMode.sandboxId);
     if (!alreadyRanInDaytona && isDaytonaConfigured()) {
-      const daytonaVerify = await executeInDaytonaOrLocal(
-        `import json, platform\nprint(json.dumps({"vector": ${JSON.stringify(receipt.vectorId)}, "outcome": ${JSON.stringify(receipt.outcome)}, "vm": platform.system()}))`,
-        { timeoutSec: 15 }
-      );
-      if (daytonaVerify.receipt.mode === "cloud") {
-        executionMode = {
-          ...receipt.executionMode,
-          mode: "cloud",
-          provider: `Daytona Cloud Linux VM + ${receipt.executionMode.isolationBackend}`,
-          vmIsolated: true,
-          innerIsolationBackend: receipt.executionMode.isolationBackend,
-          executionScope: "candidate-verify",
-          warmSandbox: daytonaVerify.receipt.warmSandbox,
-          sandboxId: daytonaVerify.receipt.sandboxId,
-          fallbackReason: receipt.executionMode.fallbackReason ?? null,
-        };
+      try {
+        const cloud = await runEngineCommandInDaytona<CheatReplayReceipt>(
+          ["replay", "--vector", parsed.data.vectorId],
+          { timeoutSec: 30 }
+        );
+        receipt = cloud.data;
+      } catch {
+        // Keep honest local executionMode if cloud replay fails; never spoof cloud mode.
       }
     }
+    const executionMode = receipt.executionMode;
 
     const trace = captureCheatTelemetry({
       vectorId: receipt.vectorId,

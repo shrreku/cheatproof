@@ -82,6 +82,7 @@ export function ArenaApp() {
   const [vectorFocus, setVectorFocus] = useState<VectorFocus | null>(null);
   const [draft, setDraft] = useState<VerifierDraft | null>(null);
   const [scannerDraft, setScannerDraft] = useState<PrScannerDraft | null>(null);
+  const [initialScanUrl, setInitialScanUrl] = useState<string | null>(null);
 
   const liveRun = liveRunsByArena[selectedArena] ?? null;
   const hydratedRun = hydratedRunsByArena[selectedArena] ?? null;
@@ -108,7 +109,17 @@ export function ArenaApp() {
       }
       setOpened((prev) => (prev.has(parsed.view) ? prev : new Set([...prev, parsed.view])));
     };
-    sync();
+
+    const urlParam = new URLSearchParams(window.location.search).get("url")?.trim() ?? "";
+    if (urlParam && /^https:\/\/[^\s]+$/i.test(urlParam)) {
+      setInitialScanUrl(urlParam);
+      setView("scanner");
+      setScannerSubMode("scanner");
+      setOpened((prev) => (prev.has("scanner") ? prev : new Set([...prev, "scanner"])));
+    } else {
+      sync();
+    }
+
     const onHashChange = () => {
       sync();
       window.scrollTo({ top: 0 });
@@ -464,6 +475,7 @@ export function ArenaApp() {
                 isActive={view === "scanner"}
                 initialSubMode={scannerSubMode}
                 initialDiff={scannerDraft}
+                initialUrl={initialScanUrl}
                 onOpenVector={openVector}
               />
             </div>

@@ -25,9 +25,11 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 MAX_FILE_BYTES = 128 * 1024 * 1024  # 128 MB hard per-file write cap inside child
+MAX_ADDRESS_SPACE_BYTES = 1024 * 1024 * 1024  # 1024 MB virtual memory cap on Linux
+MAX_CHILD_PROCS = 64  # Process/thread cap on Linux to prevent fork-bomb starvation
 SYSTEM_ROOTS = {
     "Applications",
     "Library",
@@ -235,13 +237,36 @@ def clean_env(home: Path, scratch: Path, extra: dict[str, str] | None = None) ->
     return env
 
 
-def _limit_child_rlimits() -> None:
+def _apply_rlimit(limit_kind: int, target: int, *, clamp_hard: bool = False) -> None:
     try:
-        soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
-        if soft == resource.RLIM_INFINITY or soft > MAX_FILE_BYTES:
-            resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, hard))
+        soft, hard = resource.getrlimit(limit_kind)
+        if hard == resource.RLIM_INFINITY:
+            new_soft = target if soft == resource.RLIM_INFINITY else min(soft, target)
+            new_hard = target if clamp_hard else hard
+        else:
+            new_soft = min(target, hard) if soft == resource.RLIM_INFINITY else min(soft, target, hard)
+            new_hard = min(target, hard) if clamp_hard else hard
+        resource.setrlimit(limit_kind, (new_soft, new_hard))
     except (OSError, ValueError):
         return
+
+
+def _limit_child_rlimits(seconds: float = 4.0) -> None:
+    _apply_rlimit(resource.RLIMIT_FSIZE, MAX_FILE_BYTES, clamp_hard=False)
+    cpu_limit = max(2, math.ceil(seconds) + 1)
+    _apply_rlimit(resource.RLIMIT_CPU, cpu_limit, clamp_hard=True)
+    if sys.platform.startswith("linux"):
+        if hasattr(resource, "RLIMIT_AS"):
+            _apply_rlimit(resource.RLIMIT_AS, MAX_ADDRESS_SPACE_BYTES, clamp_hard=True)
+        if hasattr(resource, "RLIMIT_NPROC"):
+            _apply_rlimit(resource.RLIMIT_NPROC, MAX_CHILD_PROCS, clamp_hard=True)
+
+
+def _make_rlimit_preexec(seconds: float) -> Callable[[], None]:
+    def _preexec() -> None:
+        _limit_child_rlimits(seconds)
+
+    return _preexec
 
 
 def _kill_process_group(leader_pid: int) -> None:
@@ -349,7 +374,7 @@ def run_sandboxed(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=True,
-                preexec_fn=_limit_child_rlimits,
+                preexec_fn=_make_rlimit_preexec(seconds),
             )
             assert child.stdout is not None and child.stderr is not None
             try:

@@ -163,6 +163,7 @@ export default defineSchema({
   }).index("by_arena_score", ["arenaSlug", "bestConfirmScore"]),
 
   prScans: defineTable({
+    publicSlug: v.optional(v.string()),
     targetLabel: v.string(),
     sourceType: v.string(),
     verdict: v.string(),
@@ -180,15 +181,18 @@ export default defineSchema({
     mastraModel: v.optional(v.string()),
     digest: v.string(),
     elapsedMs: v.number(),
+    reportJson: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_created", ["createdAt"])
+    .index("by_slug", ["publicSlug"])
     .searchIndex("search_scans", {
       searchField: "summary",
       filterFields: ["verdict", "sourceType"],
     }),
 
   rsiCampaigns: defineTable({
+    publicSlug: v.optional(v.string()),
     trackId: v.string(),
     trackName: v.string(),
     domain: v.string(),
@@ -212,16 +216,19 @@ export default defineSchema({
     executionProvider: v.string(),
     receiptsCount: v.number(),
     elapsedMs: v.number(),
+    reportJson: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_track", ["trackId", "createdAt"])
     .index("by_created", ["createdAt"])
+    .index("by_slug", ["publicSlug"])
     .searchIndex("search_campaigns", {
       searchField: "summary",
       filterFields: ["trackId", "finalGuidanceAction"],
     }),
 
   judgeAudits: defineTable({
+    publicSlug: v.optional(v.string()),
     targetLabel: v.string(),
     certified: v.boolean(),
     verdict: v.string(),
@@ -233,6 +240,39 @@ export default defineSchema({
     executionMode: v.union(v.literal("cloud"), v.literal("local")),
     executionProvider: v.string(),
     elapsedMs: v.number(),
+    reportJson: v.optional(v.string()),
     createdAt: v.number(),
-  }).index("by_created", ["createdAt"]),
+  })
+    .index("by_created", ["createdAt"])
+    .index("by_slug", ["publicSlug"]),
+
+  liveJobs: defineTable({
+    jobId: v.string(),
+    kind: v.union(v.literal("scan"), v.literal("rsi"), v.literal("judge")),
+    status: v.union(
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed")
+    ),
+    stageIndex: v.number(),
+    totalStages: v.number(),
+    stageLabel: v.string(),
+    logs: v.array(v.string()),
+    resultSlug: v.optional(v.string()),
+    error: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_job", ["jobId"]),
+
+  idiomVotes: defineTable({
+    idiomId: v.string(),
+    kind: v.string(),
+    title: v.string(),
+    summary: v.string(),
+    votes: v.number(),
+    disabled: v.boolean(),
+    reopeningCondition: v.optional(v.string()),
+    source: v.string(),
+    externalMemoryId: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_idiom", ["idiomId"]),
 });

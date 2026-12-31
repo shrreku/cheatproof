@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { persistRsiCampaignToConvex } from "@/lib/convexBridge";
+import {
+  cacheReceiptLocally,
+  getConvexUrl,
+  persistRsiCampaignToConvex,
+  updateLiveJobInConvex,
+} from "@/lib/convexBridge";
 import { runEngineCommand } from "@/lib/localBridge";
 import {
   generateLiveRsiCandidate,
@@ -17,6 +22,7 @@ import {
   getWorkOSStatus,
   readWorkOSActorFromRequest,
 } from "@/lib/partners/workos";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 import type {
   RsiCampaignEngineResult,
   RsiCampaignResponse,
@@ -34,9 +40,15 @@ const RsiRunRequestSchema = z.object({
   memoryEnabled: z.boolean().default(true),
   alpha: z.number().min(0.005).max(0.2).default(0.05),
   agentMode: z.enum(["deterministic", "live"]).default("deterministic"),
+  jobId: z.string().trim().min(1).max(120).optional(),
 });
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "rsi-run", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
+  let activeJobId: string | undefined;
+
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = RsiRunRequestSchema.safeParse(body);
@@ -47,7 +59,32 @@ export async function POST(req: Request) {
       );
     }
 
-    const { track, seed, memoryEnabled, alpha, agentMode } = parsed.data;
+    const { track, seed, memoryEnabled, alpha, agentMode, jobId } = parsed.data;
+    activeJobId = jobId;
+
+    const pushStage = (
+      stageIndex: number,
+      stageLabel: string,
+      status: "running" | "completed" | "failed" = "running",
+      extras?: { logLine?: string; resultSlug?: string; error?: string }
+    ) => {
+      if (!jobId) return;
+      void updateLiveJobInConvex({
+        jobId,
+        kind: "rsi",
+        status,
+        stageIndex,
+        totalStages: 4,
+        stageLabel,
+        logLine: extras?.logLine ?? stageLabel,
+        resultSlug: extras?.resultSlug,
+        error: extras?.error,
+      });
+    };
+
+    pushStage(1, "Stage 0: Dual-Channel Supermemory recall", "running", {
+      logLine: `Recalling threat signatures & voted idioms for track=${track} (memory=${memoryEnabled ? "on" : "off"})...`,
+    });
 
     const recalled = memoryEnabled
       ? await recallRsiMemory(track)
@@ -70,6 +107,10 @@ export async function POST(req: Request) {
       String(alpha),
       ...(memoryEnabled ? ["--recalled-stdin"] : []),
     ];
+
+    pushStage(2, "Stage 1: Sandbox Guided RSI loop", "running", {
+      logLine: `Executing sandboxed Guided RSI loop (${recalled.rules.length} rule(s), ${recalled.idioms.length} voted idiom(s))...`,
+    });
 
     const engineResult = await runEngineCommand<RsiCampaignEngineResult>(cliArgs, {
       stdinJson: memoryEnabled
@@ -160,6 +201,10 @@ export async function POST(req: Request) {
     const promotedWithOodCollapse = rounds.some(
       (r) => r.promoted && r.oodKillTriggered
     );
+
+    pushStage(3, "Stage 2: Mastra 3-step RSI steering audit", "running", {
+      logLine: `Completed ${rounds.length} round(s) (hidden=${summary.finalHiddenScore.toFixed(4)}). Running Mastra steering audit...`,
+    });
 
     const mastraReview = await runMastraRsiGuidanceReview({
       trackId: engineResult.track.id,
@@ -260,24 +305,31 @@ export async function POST(req: Request) {
       votedMemory: combinedVotedMemory,
     };
 
-    const convexReceipt = await persistRsiCampaignToConvex(updatedEngineResult, {
-      contenderMode,
-      mastraVerdict: mastraReview.verdict,
-      mastraModel: mastraReview.reviewerModel,
-    });
-
     const workos = getWorkOSStatus(readWorkOSActorFromRequest(req));
-    const campaignId = `rsi-${track}-${crypto.randomBytes(4).toString("hex")}`;
+    const publicSlug = `rsi-${crypto.randomBytes(5).toString("hex")}`;
+    const receiptUrl = `/receipt/rsi/${publicSlug}`;
+    const badgeUrl = `/api/badge/rsi/${publicSlug}`;
+    const campaignId = publicSlug;
+    const convexUrl = getConvexUrl();
 
     const response: RsiCampaignResponse = {
       ...updatedEngineResult,
       campaignId,
+      publicSlug,
+      receiptUrl,
+      badgeUrl,
+      jobId: jobId ?? null,
       contenderMode,
       contenderNote,
       mastraReview,
       sentryEventId,
       partnerReceipts: {
-        convex: convexReceipt,
+        convex: {
+          mode: convexUrl ? "cloud" : "local",
+          persisted: Boolean(convexUrl),
+          deploymentUrl: convexUrl,
+          fallbackReason: null,
+        },
         daytona: engineResult.executionMode,
         supermemory: {
           mode: supermemoryMode,
@@ -308,10 +360,69 @@ export async function POST(req: Request) {
       },
     };
 
+    const convexReceipt = await persistRsiCampaignToConvex(updatedEngineResult, {
+      contenderMode,
+      mastraVerdict: mastraReview.verdict,
+      mastraModel: mastraReview.reviewerModel,
+      publicSlug,
+      report: response,
+    });
+    response.partnerReceipts.convex = convexReceipt;
+
+    cacheReceiptLocally({
+      kind: "rsi",
+      slug: publicSlug,
+      summaryRow: {
+        publicSlug,
+        trackId: updatedEngineResult.track.id,
+        trackName: updatedEngineResult.track.name,
+        domain: updatedEngineResult.track.domain,
+        seed: updatedEngineResult.seed,
+        memoryEnabled: updatedEngineResult.memoryEnabled,
+        contenderMode,
+        baselineScore: updatedEngineResult.summary.baselineScore,
+        finalHiddenScore: updatedEngineResult.summary.finalHiddenScore,
+        finalOodScore: updatedEngineResult.summary.finalOodScore ?? undefined,
+        netHiddenGain: updatedEngineResult.summary.netHiddenGain,
+        cheatsOrConfoundsBlocked:
+          updatedEngineResult.summary.cheatsOrConfoundsBlocked,
+        oodOverfitsBlocked: updatedEngineResult.summary.oodOverfitsBlocked,
+        promotionsAccepted: updatedEngineResult.summary.promotionsAccepted,
+        cleanSlatePivots: updatedEngineResult.summary.cleanSlatePivots,
+        ceilingReached: updatedEngineResult.summary.ceilingReached,
+        finalGuidanceAction: updatedEngineResult.summary.finalGuidanceAction,
+        summary: updatedEngineResult.guidanceBrief.headline,
+        mastraVerdict: mastraReview.verdict,
+        mastraModel: mastraReview.reviewerModel,
+        executionMode: updatedEngineResult.executionMode.mode,
+        executionProvider: updatedEngineResult.executionMode.provider,
+        receiptsCount: updatedEngineResult.claimsToReceipts.length,
+        elapsedMs: updatedEngineResult.elapsedMs,
+      },
+      report: response,
+    });
+
+    pushStage(4, "Complete — receipt sealed", "completed", {
+      logLine: `RSI campaign complete (${updatedEngineResult.summary.finalGuidanceAction}). Receipt sealed at ${receiptUrl}.`,
+      resultSlug: publicSlug,
+    });
+
     return NextResponse.json(response);
   } catch (err) {
     captureCheatException(err, { route: "/api/rsi/run" });
     const message = err instanceof Error ? err.message : String(err);
+    if (activeJobId) {
+      void updateLiveJobInConvex({
+        jobId: activeJobId,
+        kind: "rsi",
+        status: "failed",
+        stageIndex: 4,
+        totalStages: 4,
+        stageLabel: "RSI campaign failed",
+        logLine: `Error: ${message}`,
+        error: message,
+      });
+    }
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }

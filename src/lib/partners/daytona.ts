@@ -232,28 +232,115 @@ async function acquireWarmSandbox(
   return { sandbox: created, reused: false };
 }
 
-async function syncEngineToSandbox(
-  sandbox: DaytonaSandbox,
-  bundle: { files: Record<string, string>; hash: string }
-): Promise<void> {
+export function buildEngineSyncScript(bundle: {
+  files: Record<string, string>;
+  hash: string;
+}): string {
   const encoded = Buffer.from(
     JSON.stringify({ hash: bundle.hash, files: bundle.files }),
     "utf-8"
   ).toString("base64");
 
-  const syncScript = [
-    "import base64, json, os",
+  return [
+    "import base64, json, os, stat",
     `PAYLOAD = json.loads(base64.b64decode(${JSON.stringify(encoded)}).decode('utf-8'))`,
     `base_dir = ${JSON.stringify(ENGINE_REMOTE_DIR)}`,
     "eng_dir = os.path.join(base_dir, 'engine')",
+    "# Restore write permissions safely before refreshing the sealed engine bundle",
+    "if os.path.exists(base_dir):",
+    "    try:",
+    "        os.chmod(base_dir, 0o755)",
+    "    except OSError:",
+    "        pass",
+    "    for root, dirs, files in os.walk(base_dir, topdown=True):",
+    "        for d in dirs:",
+    "            try:",
+    "                os.chmod(os.path.join(root, d), 0o755)",
+    "            except OSError:",
+    "                pass",
+    "        for fn in files:",
+    "            try:",
+    "                os.chmod(os.path.join(root, fn), 0o644)",
+    "            except OSError:",
+    "                pass",
     "os.makedirs(eng_dir, exist_ok=True)",
     "for fname, content in PAYLOAD['files'].items():",
     "    with open(os.path.join(eng_dir, fname), 'w', encoding='utf-8') as f:",
     "        f.write(content)",
     "with open(os.path.join(base_dir, '.bundle-hash'), 'w', encoding='utf-8') as f:",
     "    f.write(PAYLOAD['hash'])",
+    "# Immediately lock /tmp/cheatproof-engine read-only (files 0o444, dirs 0o555) so untrusted child code cannot tamper with engine/*.py or .bundle-hash",
+    "for root, dirs, files in os.walk(base_dir, topdown=False):",
+    "    for fn in files:",
+    "        os.chmod(os.path.join(root, fn), 0o444)",
+    "    for d in dirs:",
+    "        os.chmod(os.path.join(root, d), 0o555)",
+    "os.chmod(base_dir, 0o555)",
     "print('SYNCED:' + PAYLOAD['hash'])",
   ].join("\n");
+}
+
+export function buildEngineExecScript(params: {
+  expectedHash: string;
+  expectedModules: string[];
+  args: string[];
+  stdinText: string | null;
+}): string {
+  return [
+    "import hashlib, json, os, subprocess, sys",
+    `BASE = ${JSON.stringify(ENGINE_REMOTE_DIR)}`,
+    `EXPECTED_HASH = ${JSON.stringify(params.expectedHash)}`,
+    `EXPECTED_MODULES = ${JSON.stringify(params.expectedModules)}`,
+    "hash_file = os.path.join(BASE, '.bundle-hash')",
+    "eng_dir = os.path.join(BASE, 'engine')",
+    "def _bundle_intact():",
+    "    if not os.path.isfile(hash_file):",
+    "        return False",
+    "    try:",
+    "        with open(hash_file, 'r', encoding='utf-8') as hf:",
+    "            if hf.read().strip() != EXPECTED_HASH:",
+    "                return False",
+    "        h = hashlib.sha256()",
+    "        for name in EXPECTED_MODULES:",
+    "            fpath = os.path.join(eng_dir, name)",
+    "            if not os.path.isfile(fpath):",
+    "                return False",
+    "            with open(fpath, 'r', encoding='utf-8') as ef:",
+    "                content = ef.read()",
+    "            h.update(name.encode('utf-8'))",
+    "            h.update(b'\\x00')",
+    "            h.update(content.encode('utf-8'))",
+    "            h.update(b'\\x00')",
+    "        return h.hexdigest()[:16] == EXPECTED_HASH",
+    "    except OSError:",
+    "        return False",
+    "if not _bundle_intact():",
+    `    print(${JSON.stringify(NEED_SYNC_MARKER)})`,
+    "    raise SystemExit(0)",
+    `ARGS = ${JSON.stringify(params.args)}`,
+    `STDIN_TEXT = ${params.stdinText === null ? "None" : JSON.stringify(params.stdinText)}`,
+    "env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')",
+    "proc = subprocess.run(",
+    "    [sys.executable, '-m', 'engine.runner', *ARGS],",
+    "    cwd=BASE,",
+    "    input=STDIN_TEXT,",
+    "    capture_output=True,",
+    "    text=True,",
+    "    env=env,",
+    "    timeout=45,",
+    ")",
+    "if proc.returncode != 0:",
+    "    sys.stderr.write(proc.stderr or proc.stdout)",
+    "    raise SystemExit(proc.returncode)",
+    `print(${JSON.stringify(JSON_OUTPUT_MARKER)} + proc.stdout.strip())`,
+  ].join("\n");
+}
+
+async function syncEngineToSandbox(
+  sandbox: DaytonaSandbox,
+  bundle: { files: Record<string, string>; hash: string }
+): Promise<void> {
+  const syncScript = buildEngineSyncScript(bundle);
 
   const run = await sandbox.process.codeRun(syncScript, undefined, 25);
   if ((run.exitCode ?? 0) !== 0) {
@@ -285,31 +372,12 @@ export async function runEngineCommandInDaytona<T>(
   const stdinText =
     options?.stdinJson !== undefined ? JSON.stringify(options.stdinJson) : null;
 
-  const execScript = [
-    "import json, os, subprocess, sys",
-    `BASE = ${JSON.stringify(ENGINE_REMOTE_DIR)}`,
-    `EXPECTED_HASH = ${JSON.stringify(bundle.hash)}`,
-    "hash_file = os.path.join(BASE, '.bundle-hash')",
-    "if not os.path.isfile(hash_file) or open(hash_file, 'r', encoding='utf-8').read().strip() != EXPECTED_HASH:",
-    `    print(${JSON.stringify(NEED_SYNC_MARKER)})`,
-    "    raise SystemExit(0)",
-    `ARGS = ${JSON.stringify(args)}`,
-    `STDIN_TEXT = ${stdinText === null ? "None" : JSON.stringify(stdinText)}`,
-    "env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')",
-    "proc = subprocess.run(",
-    "    [sys.executable, '-m', 'engine.runner', *ARGS],",
-    "    cwd=BASE,",
-    "    input=STDIN_TEXT,",
-    "    capture_output=True,",
-    "    text=True,",
-    "    env=env,",
-    "    timeout=45,",
-    ")",
-    "if proc.returncode != 0:",
-    "    sys.stderr.write(proc.stderr or proc.stdout)",
-    "    raise SystemExit(proc.returncode)",
-    `print(${JSON.stringify(JSON_OUTPUT_MARKER)} + proc.stdout.strip())`,
-  ].join("\n");
+  const execScript = buildEngineExecScript({
+    expectedHash: bundle.hash,
+    expectedModules: Object.keys(bundle.files),
+    args,
+    stdinText,
+  });
 
   let lastErr: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {

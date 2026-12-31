@@ -18,6 +18,7 @@ import {
   getWorkOSStatus,
   readWorkOSActorFromRequest,
 } from "@/lib/partners/workos";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 import type {
   GauntletRoundResult,
   GauntletRunResponse,
@@ -52,6 +53,9 @@ type CustomEngineRound = Omit<
 };
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "arena-run", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = RunRequestSchema.safeParse(body);

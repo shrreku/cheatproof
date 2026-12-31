@@ -21,10 +21,55 @@ http.route({
   }),
 });
 
+function constantTimeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const aBytes = encoder.encode(a);
+  const bBytes = encoder.encode(b);
+  if (aBytes.length !== bBytes.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < aBytes.length; i++) {
+    diff |= aBytes[i] ^ bBytes[i];
+  }
+  return diff === 0;
+}
+
+export function verifyDaytonaWebhookRequest(
+  request: Request,
+  expectedSecret?: string
+): { ok: true } | { ok: false; status: 401 | 503; error: string } {
+  const expected = (expectedSecret ?? process.env.CHEATPROOF_WEBHOOK_SECRET)?.trim();
+  if (!expected) {
+    return {
+      ok: false,
+      status: 503,
+      error: "Webhook secret is not configured",
+    };
+  }
+  const provided = request.headers.get("x-cheatproof-webhook-secret")?.trim() || "";
+  if (!provided || !constantTimeEqual(provided, expected)) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Unauthorized webhook request",
+    };
+  }
+  return { ok: true };
+}
+
 http.route({
   path: "/api/webhooks/daytona",
   method: "POST",
   handler: httpActionGeneric(async (ctx, request) => {
+    const auth = verifyDaytonaWebhookRequest(request);
+    if (!auth.ok) {
+      return new Response(JSON.stringify({ ok: false, error: auth.error }), {
+        status: auth.status,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     let payload: Record<string, unknown>;
     try {
       payload = (await request.json()) as Record<string, unknown>;

@@ -63,7 +63,7 @@ jobs:
         run: |
           git fetch origin "\${{ github.base_ref }}" --depth=1
           git diff "origin/\${{ github.base_ref }}...HEAD" \\
-            | npx --yes cheatproof scan-pr --stdin --markdown > cheatproof-pr.md
+            | npx --yes github:shrreku/cheatproof scan-pr --stdin --markdown > cheatproof-pr.md
           echo "exit_code=\$?" >> "\$GITHUB_OUTPUT"
 
       # 2. Run static AST anti-cheat preflight + live sealed-judge sandbox replays
@@ -73,7 +73,7 @@ jobs:
         continue-on-error: true
         run: |
           VECTORS="\${{ inputs.run_vectors || 'V01,V12,V20,V27,V37' }}"
-          npx --yes cheatproof verify . --strict --vectors "\$VECTORS" --sarif cheatproof.sarif
+          npx --yes github:shrreku/cheatproof verify . --strict --vectors "\$VECTORS" --sarif cheatproof.sarif
           echo "exit_code=\$?" >> "\$GITHUB_OUTPUT"
 
       # 3. Optional: REUSE Sequential Error-Budget Promotion Gate.
@@ -83,7 +83,7 @@ jobs:
         id: reuse_gate
         continue-on-error: true
         run: |
-          npx --yes cheatproof gate \\
+          npx --yes github:shrreku/cheatproof gate \\
             --scores eval-scores.json \\
             --alpha 0.05 \\
             --mode fresh \\

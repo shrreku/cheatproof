@@ -223,13 +223,17 @@ export function parseGitHubTarget(rawUrl: string): ParsedScanTarget {
   };
 }
 
-function buildGitHubHeaders(accept: string): Record<string, string> {
+const MAX_REDIRECT_HOPS = 3;
+const MAX_PR_HEAD_PY_FILES = 6;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+function buildGitHubHeaders(url: URL, accept: string): Record<string, string> {
   const headers: Record<string, string> = {
     "User-Agent": "CheatProof-Scanner",
     Accept: accept,
   };
   const token = process.env.GITHUB_TOKEN?.trim();
-  if (token) {
+  if (token && url.hostname.toLowerCase() === "api.github.com") {
     headers.Authorization = `Bearer ${token}`;
   }
   return headers;
@@ -240,13 +244,45 @@ async function safeFetchText(
   accept: string,
   maxBytes: number
 ): Promise<{ text: string; bytes: number }> {
-  assertAllowedHttpsUrl(url);
-  const res = await fetch(url, {
-    method: "GET",
-    headers: buildGitHubHeaders(accept),
-    redirect: "follow",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+  let currentUrl = assertAllowedHttpsUrl(url);
+  let res: Response | null = null;
+
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    res = await fetch(currentUrl.toString(), {
+      method: "GET",
+      headers: buildGitHubHeaders(currentUrl, accept),
+      redirect: "manual",
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+
+    if (REDIRECT_STATUSES.has(res.status)) {
+      if (hop >= MAX_REDIRECT_HOPS) {
+        throw new Error(
+          `Blocked excessive redirects (>${MAX_REDIRECT_HOPS} hops) for ${url}`
+        );
+      }
+      const location = res.headers.get("location");
+      if (!location) {
+        throw new Error(
+          `GitHub redirect HTTP ${res.status} missing Location header for ${currentUrl.toString()}`
+        );
+      }
+      let nextUrl: URL;
+      try {
+        nextUrl = new URL(location, currentUrl);
+      } catch {
+        throw new Error("Blocked malformed redirect URL.");
+      }
+      currentUrl = assertAllowedHttpsUrl(nextUrl.toString());
+      continue;
+    }
+
+    break;
+  }
+
+  if (!res) {
+    throw new Error(`GitHub fetch produced no response for ${url}`);
+  }
 
   if (res.url) {
     assertAllowedHttpsUrl(res.url);
@@ -269,6 +305,25 @@ async function safeFetchText(
     };
   }
   return { text, bytes };
+}
+
+function extractModifiedPythonPathsFromDiff(diffText: string): string[] {
+  const seen = new Set<string>();
+  const results: string[] = [];
+  for (const line of diffText.split(/\r?\n/)) {
+    const match = line.match(/^\+\+\+ b\/([^\t\r\n]+\.py)(?:\t.*)?$/);
+    if (!match) continue;
+    const rawPath = match[1].trim();
+    if (!rawPath || rawPath === "/dev/null" || rawPath.startsWith("/")) continue;
+    if (SKIP_PATH_RE.test(rawPath)) continue;
+    const segments = rawPath.split("/");
+    if (segments.some((seg) => !seg || seg === "." || seg === "..")) continue;
+    if (seen.has(rawPath)) continue;
+    seen.add(rawPath);
+    results.push(rawPath);
+    if (results.length >= MAX_PR_HEAD_PY_FILES) break;
+  }
+  return results;
 }
 
 function scoreRepoFilePriority(filePath: string): number {
@@ -317,18 +372,74 @@ export async function fetchRemoteScanTarget(
     let title: string | null = null;
     let author: string | null = null;
     let branch: string | null = null;
+    let headSha: string | null = null;
+    let headOwner = target.owner;
+    let headRepo = target.repo;
     if (metaRes) {
       try {
         const meta = JSON.parse(metaRes.text) as {
           title?: unknown;
           user?: { login?: unknown };
-          head?: { ref?: unknown };
+          head?: {
+            ref?: unknown;
+            sha?: unknown;
+            repo?: { full_name?: unknown };
+          };
         };
         if (typeof meta.title === "string") title = meta.title;
         if (typeof meta.user?.login === "string") author = meta.user.login;
         if (typeof meta.head?.ref === "string") branch = meta.head.ref;
+        if (
+          typeof meta.head?.sha === "string" &&
+          /^[0-9a-fA-F]{7,64}$/.test(meta.head.sha.trim())
+        ) {
+          headSha = meta.head.sha.trim();
+        }
+        if (typeof meta.head?.repo?.full_name === "string") {
+          const parts = meta.head.repo.full_name.trim().split("/");
+          if (
+            parts.length === 2 &&
+            SAFE_SEGMENT_RE.test(parts[0]) &&
+            SAFE_SEGMENT_RE.test(parts[1]) &&
+            parts[0] !== "." &&
+            parts[0] !== ".." &&
+            parts[1] !== "." &&
+            parts[1] !== ".."
+          ) {
+            headOwner = parts[0];
+            headRepo = parts[1];
+          }
+        }
       } catch {
         // Metadata JSON is optional; diff is primary.
+      }
+    }
+
+    const files: Record<string, string> = {};
+    let headFilesBytes = 0;
+    const modifiedPyPaths = extractModifiedPythonPathsFromDiff(diffRes.text);
+    if (headSha && modifiedPyPaths.length > 0) {
+      const fetchedPy = await Promise.all(
+        modifiedPyPaths.map(async (filePath) => {
+          const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
+          const rawFileUrl = `https://raw.githubusercontent.com/${headOwner}/${headRepo}/${encodeURIComponent(headSha!)}/${encodedPath}`;
+          try {
+            const content = await safeFetchText(
+              rawFileUrl,
+              "text/plain",
+              MAX_REPO_FILE_BYTES
+            );
+            return { path: filePath, text: content.text, bytes: content.bytes };
+          } catch {
+            return null;
+          }
+        })
+      );
+      for (const item of fetchedPy) {
+        if (!item) continue;
+        if (headFilesBytes + item.bytes > MAX_REPO_TOTAL_BYTES) continue;
+        files[item.path] = item.text;
+        headFilesBytes += item.bytes;
       }
     }
 
@@ -337,7 +448,7 @@ export async function fetchRemoteScanTarget(
       sourceType: "github-pr",
       targetLabel,
       diffText: diffRes.text,
-      files: {},
+      files,
       sourceMeta: {
         mode: "url",
         sourceType: "github-pr",
@@ -349,8 +460,8 @@ export async function fetchRemoteScanTarget(
         branch,
         title,
         author,
-        filesFetched: 1,
-        bytesFetched: diffRes.bytes,
+        filesFetched: Math.max(1, Object.keys(files).length),
+        bytesFetched: diffRes.bytes + headFilesBytes,
       },
     };
   }

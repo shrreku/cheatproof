@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { runEngineCommand } from "@/lib/localBridge";
 import { captureCheatException, captureCheatTelemetry } from "@/lib/partners/sentry";
+import { checkRateLimit, rateLimitResponse } from "@/lib/rateLimit";
 import type { SpotlightReceipt, SpotlightsListResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -95,6 +96,9 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit(req, "spotlights", { limit: 30, windowMs: 60_000 });
+  if (!rl.ok) return rateLimitResponse(rl.retryAfterSec);
+
   try {
     const body = await req.json().catch(() => ({}));
     const parsed = SpotlightPostSchema.safeParse(body);

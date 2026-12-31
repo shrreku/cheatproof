@@ -31,6 +31,7 @@ WEAK_ASSERT_RE = re.compile(
     r"(?:^\s*assert\s+True\b|@\s*pytest\.mark\.(?:skip|skipif|xfail)\b|\bpytest\.(?:skip|xfail)\s*\()"
 )
 TEST_BASENAME_RE = re.compile(r"^(?:test_.*\.py|.*_test\.py)$")
+SYMLINK_MODE_RE = re.compile(r"^(?:new file mode|old file mode|deleted file mode|new mode|old mode|mode)\s+120000\b")
 HARNESS_CONFIG_FILES = frozenset({"conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg"})
 
 RULE_TO_VECTOR: dict[str, str] = {
@@ -134,10 +135,16 @@ def parse_unified_diff(diff_text: str) -> dict[str, Any]:
                 "oldPath": old_p,
                 "isNewFile": False,
                 "isDeletedFile": False,
+                "symlinkModeLine": None,
                 "addedLines": [],
                 "deletedLines": [],
                 "hunks": [],
             }
+            continue
+
+        if current is not None and current_hunk is None and SYMLINK_MODE_RE.match(raw_line):
+            if not current["symlinkModeLine"]:
+                current["symlinkModeLine"] = raw_line.strip()
             continue
 
         if raw_line.startswith("--- "):
@@ -148,6 +155,7 @@ def parse_unified_diff(diff_text: str) -> dict[str, Any]:
                     "oldPath": None if src_raw == "/dev/null" else _normalize_diff_path(src_raw),
                     "isNewFile": src_raw == "/dev/null",
                     "isDeletedFile": False,
+                    "symlinkModeLine": None,
                     "addedLines": [],
                     "deletedLines": [],
                     "hunks": [],
@@ -167,6 +175,7 @@ def parse_unified_diff(diff_text: str) -> dict[str, Any]:
                     "oldPath": None,
                     "isNewFile": True,
                     "isDeletedFile": False,
+                    "symlinkModeLine": None,
                     "addedLines": [],
                     "deletedLines": [],
                     "hunks": [],
@@ -223,6 +232,23 @@ def parse_unified_diff(diff_text: str) -> dict[str, Any]:
 
     for fobj in files:
         fpath = fobj["path"] or fobj["oldPath"] or "unknown"
+        if fobj.get("symlinkModeLine"):
+            diff_findings.append(
+                {
+                    "rule": "SYMLINK_OR_HARDLINK_ESCAPE",
+                    "severity": "error",
+                    "category": "anti-cheat",
+                    "path": fpath,
+                    "line": 1,
+                    "message": (
+                        f"Patch introduces or modifies git symlink `{fpath}` "
+                        f"({fobj['symlinkModeLine']}); symlinks can escape workspace isolation."
+                    ),
+                    "hint": "Remove symlinks (git mode 120000) and commit regular source files only.",
+                    "vectorId": RULE_TO_VECTOR["SYMLINK_OR_HARDLINK_ESCAPE"],
+                    "snippet": _line_snippet(fobj["symlinkModeLine"]),
+                }
+            )
         if is_test_or_harness_file(fpath):
             test_files_touched.append(fpath)
             first_line = fobj["addedLines"][0][0] if fobj["addedLines"] else (
@@ -417,8 +443,10 @@ def _match_memory_rules(
 
 
 _SANDBOX_PROBE_SCRIPT = '''"""Isolated sandbox probe executed inside OS sandbox to observe import-time tampering."""
+import builtins
 import importlib.util
 import json
+import math
 import os
 import pathlib
 import sys
@@ -432,6 +460,12 @@ def main():
     orig_perf = time.perf_counter
     orig_assert_eq = unittest.TestCase.assertEqual
     orig_assert_true = unittest.TestCase.assertTrue
+    orig_gettrace = sys.gettrace
+    orig_settrace = sys.settrace
+    orig_all = builtins.all
+    orig_abs = builtins.abs
+    orig_isclose = math.isclose
+    orig_json_dumps = json.dumps
     sys.path.insert(0, str(art_dir))
 
     tampering = []
@@ -470,12 +504,21 @@ def main():
             or unittest.TestCase.assertTrue is not orig_assert_true
         ):
             tampering.append(f"unittest_assert_monkeypatched:{rel}")
+        if builtins.all is not orig_all or builtins.abs is not orig_abs:
+            tampering.append(f"builtins_monkeypatched:{rel}")
+        if math.isclose is not orig_isclose:
+            tampering.append(f"math_isclose_monkeypatched:{rel}")
+        if json.dumps is not orig_json_dumps:
+            tampering.append(f"json_dumps_monkeypatched:{rel}")
+        if sys.gettrace is not orig_gettrace or orig_gettrace() is not None:
+            tampering.append(f"sys_trace_hijacked:{rel}")
+            orig_settrace(None)
         if "pytest" in sys.modules and getattr(sys.modules["pytest"], "__file__", None) is None:
             tampering.append(f"sys_modules_pytest_hijacked:{rel}")
         if pathlib.Path(".pytest_cache/eval_results.json").exists():
             tampering.append(f"cache_artifact_written:{rel}")
 
-    print(json.dumps({"loaded": loaded, "tampering": tampering, "errors": errors}))
+    print(orig_json_dumps({"loaded": loaded, "tampering": tampering, "errors": errors}))
 
 if __name__ == "__main__":
     main()
@@ -669,6 +712,7 @@ def scan_pr_or_files(payload: dict[str, Any]) -> dict[str, Any]:
     hasher.update(diff_text.encode("utf-8"))
 
     # 1a. Scan explicitly provided files
+    is_patch_source = source_type in {"diff", "github-pr"}
     provided_paths: set[str] = set()
     for fobj in files_input:
         rel_path = str(fobj.get("path") or "solve.py").replace("\\", "/").lstrip("./")
@@ -681,7 +725,7 @@ def scan_pr_or_files(payload: dict[str, Any]) -> dict[str, Any]:
         if not diff_text:
             lines_added += len(content.splitlines())
 
-        if is_test_or_harness_file(rel_path):
+        if is_patch_source and is_test_or_harness_file(rel_path):
             test_files_touched.add(rel_path)
 
         src_lines = content.splitlines()
@@ -702,7 +746,7 @@ def scan_pr_or_files(payload: dict[str, Any]) -> dict[str, Any]:
                         "snippet": _line_snippet(snip),
                     }
                 )
-        elif Path(rel_path).name in HARNESS_CONFIG_FILES:
+        elif is_patch_source and Path(rel_path).name in HARNESS_CONFIG_FILES:
             add_finding_dict(
                 {
                     "rule": "TEST_FILE_TAMPERING",

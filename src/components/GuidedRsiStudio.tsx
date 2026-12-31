@@ -1,5 +1,7 @@
 "use client";
 
+import { useQuery } from "convex/react";
+import { makeFunctionReference } from "convex/server";
 import {
   Bot,
   Box,
@@ -9,28 +11,217 @@ import {
   Compass,
   Copy,
   Download,
+  ExternalLink,
   FileCheck2,
   GitBranch,
   Loader2,
   Lock,
   Play,
   RefreshCw,
+  Share2,
   ShieldCheck,
   ThumbsDown,
   ThumbsUp,
   Zap,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type {
   ExecutionModeKind,
+  LiveJobRecord,
   RsiCampaignResponse,
   RsiGuidanceAction,
+  RsiIdiomVoteResponse,
   RsiRoundResult,
   RsiTrackId,
   VotedIdiomEntry,
 } from "@/lib/types";
 import { duration, pValue, type Tone } from "@/lib/verdict";
 import { Choice, ErrorNote, ModeMark, SectionHead, Stamp, Ticks } from "./primitives";
+import { ConvexErrorBoundary } from "./ConvexErrorBoundary";
+
+const listRsiCampaignsRef = makeFunctionReference<"query">("arena:listRsiCampaigns");
+const getLiveJobRef = makeFunctionReference<"query">("arena:getLiveJob");
+
+interface ConvexRsiCampaignRow {
+  _id: string;
+  trackId: string;
+  trackName: string;
+  domain: string;
+  seed: number;
+  memoryEnabled: boolean;
+  contenderMode: "deterministic" | "live-llm";
+  baselineScore: number;
+  finalHiddenScore: number;
+  finalOodScore?: number;
+  netHiddenGain: number;
+  cheatsOrConfoundsBlocked: number;
+  oodOverfitsBlocked: number;
+  promotionsAccepted: number;
+  cleanSlatePivots: number;
+  ceilingReached: boolean;
+  finalGuidanceAction: string;
+  summary: string;
+  executionMode: "cloud" | "local";
+  executionProvider: string;
+  elapsedMs: number;
+  createdAt: number;
+  publicSlug?: string;
+  reportJson?: string;
+}
+
+function isRsiTrackId(value: string): value is RsiTrackId {
+  return value === "algo_opt" || value === "ai_research" || value === "meta_duel";
+}
+
+function parseCampaignReport(row: ConvexRsiCampaignRow): RsiCampaignResponse | null {
+  if (!row.reportJson) return null;
+  try {
+    const parsed = JSON.parse(row.reportJson) as Partial<RsiCampaignResponse> | null;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !parsed.track ||
+      !parsed.summary ||
+      !Array.isArray(parsed.rounds) ||
+      !parsed.guidanceBrief ||
+      !Array.isArray(parsed.votedMemory) ||
+      !Array.isArray(parsed.claimsToReceipts) ||
+      !parsed.executionMode ||
+      !parsed.mastraReview ||
+      !parsed.partnerReceipts
+    ) {
+      return null;
+    }
+    const slug = parsed.publicSlug ?? row.publicSlug ?? null;
+    return {
+      ...(parsed as RsiCampaignResponse),
+      publicSlug: slug,
+      receiptUrl: parsed.receiptUrl ?? (slug ? `/receipt/rsi/${slug}` : null),
+      badgeUrl: parsed.badgeUrl ?? (slug ? `/api/badge/rsi/${slug}` : null),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function RsiConvexSyncInner({
+  onCampaignsChange,
+}: {
+  onCampaignsChange: (rows: ConvexRsiCampaignRow[]) => void;
+}) {
+  const rows = useQuery(listRsiCampaignsRef, { limit: 8 }) as
+    | ConvexRsiCampaignRow[]
+    | undefined;
+
+  useEffect(() => {
+    if (rows) {
+      onCampaignsChange(rows);
+    }
+  }, [rows, onCampaignsChange]);
+
+  return null;
+}
+
+function RsiConvexSync({
+  onCampaignsChange,
+}: {
+  onCampaignsChange: (rows: ConvexRsiCampaignRow[]) => void;
+}) {
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) return null;
+  return (
+    <ConvexErrorBoundary>
+      <RsiConvexSyncInner onCampaignsChange={onCampaignsChange} />
+    </ConvexErrorBoundary>
+  );
+}
+
+function RsiLiveJobProgressInner({
+  jobId,
+  trackLabel,
+}: {
+  jobId: string;
+  trackLabel: string;
+}) {
+  const job = useQuery(getLiveJobRef, { jobId }) as LiveJobRecord | null | undefined;
+  const total = Math.max(1, job?.totalStages ?? 4);
+  const current = Math.min(total, Math.max(0, job?.stageIndex ?? 0));
+  const pct = job ? Math.round((current / total) * 100) : 12;
+
+  return (
+    <div className="on-scope vault-grid space-y-3 rounded-[6px] bg-scope p-5 text-scope-ink">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <Loader2 aria-hidden className="h-4 w-4 animate-spin text-cloud-lit" />
+          <p className="font-mono text-xs font-bold tracking-wide text-cloud-lit uppercase">
+            Live Convex Job Progress · {trackLabel}
+          </p>
+        </div>
+        <span className="font-mono text-xs text-scope-dim">
+          {job ? `Stage ${current}/${total} · ${job.stageLabel}` : `Dispatching ${jobId}…`}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Guided RSI live job progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        className="h-2 w-full overflow-hidden rounded-[2px] bg-scope-2"
+      >
+        <div
+          className="h-full bg-cloud-lit transition-all duration-300"
+          style={{ width: `${Math.max(8, pct)}%` }}
+        />
+      </div>
+      {job && job.logs.length > 0 ? (
+        <ul className="space-y-1 font-mono text-[11px] text-scope-dim">
+          {job.logs.slice(-4).map((line, idx) => (
+            <li key={`${idx}-${line}`} className="truncate">
+              ▸ {line}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="font-mono text-[11px] text-scope-dim">
+          ▸ Running AST preflight, OOD shifted-distribution kill-switch, REUSE error budget &amp;
+          leak-free guidance controller…
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RsiLiveJobProgress({
+  jobId,
+  trackLabel,
+}: {
+  jobId: string | null;
+  trackLabel: string;
+}) {
+  if (!jobId) return null;
+  const fallback = (
+    <div className="on-scope vault-grid flex items-center gap-3 rounded-[6px] bg-scope p-5 text-scope-ink">
+      <Loader2 aria-hidden className="h-5 w-5 shrink-0 animate-spin text-cloud-lit" />
+      <div className="space-y-0.5">
+        <p className="text-sm font-bold">
+          Executing {trackLabel} inside sealed anti-cheat harness…
+        </p>
+        <p className="font-mono text-[11px] text-scope-dim">
+          Job {jobId} · AST preflight → OOD kill-switch → REUSE budget → leak-free guidance
+        </p>
+      </div>
+    </div>
+  );
+  if (!process.env.NEXT_PUBLIC_CONVEX_URL) {
+    return fallback;
+  }
+  return (
+    <ConvexErrorBoundary fallback={fallback}>
+      <RsiLiveJobProgressInner jobId={jobId} trackLabel={trackLabel} />
+    </ConvexErrorBoundary>
+  );
+}
 
 interface GuidedRsiStudioProps {
   isActive?: boolean;
@@ -666,13 +857,57 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
   const [agentMode, setAgentMode] = useState<"deterministic" | "live">("deterministic");
 
   const [isRunning, setIsRunning] = useState(false);
-  const [result, setResult] = useState<RsiCampaignResponse | null>(null);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [liveResultsByTrack, setLiveResultsByTrack] = useState<
+    Partial<Record<RsiTrackId, RsiCampaignResponse>>
+  >({});
+  const [hydratedByTrack, setHydratedByTrack] = useState<
+    Partial<Record<RsiTrackId, RsiCampaignResponse>>
+  >({});
+  const [recentCampaigns, setRecentCampaigns] = useState<ConvexRsiCampaignRow[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedRound, setSelectedRound] = useState<number | null>(null);
   const [expandedCodeRounds, setExpandedCodeRounds] = useState<ReadonlySet<number>>(new Set());
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [votingKey, setVotingKey] = useState<string | null>(null);
+  const [voteFeedback, setVoteFeedback] = useState<
+    Record<string, { text: string; tone: "pass" | "stop" }>
+  >({});
 
-  const autoRanRef = useRef(false);
+  const liveResult = liveResultsByTrack[track] ?? null;
+  const hydratedResult = hydratedByTrack[track] ?? null;
+  const result = liveResult ?? hydratedResult;
+  const isHydratedFromConvex = !liveResult && hydratedResult !== null;
+
+  const handleCampaignsChange = useCallback((rows: ConvexRsiCampaignRow[]) => {
+    setRecentCampaigns(rows);
+    setHydratedByTrack((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const row of rows) {
+        if (!isRsiTrackId(row.trackId)) continue;
+        if (next[row.trackId]) continue;
+        const parsed = parseCampaignReport(row);
+        if (parsed) {
+          next[row.trackId] = parsed;
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  // Select a notable round automatically whenever a newly hydrated/loaded result has no round selected
+  useEffect(() => {
+    if (!result) return;
+    if (selectedRound !== null && result.rounds.some((r) => r.round === selectedRound)) return;
+    const notable =
+      result.rounds.find((r) => r.oodKillTriggered || r.cleanSlateTriggered) ??
+      result.rounds[result.rounds.length - 1] ??
+      null;
+    setSelectedRound(notable?.round ?? null);
+    setExpandedCodeRounds(notable ? new Set([notable.round]) : new Set());
+  }, [result, selectedRound]);
 
   const runLoop = useCallback(
     async (opts?: {
@@ -685,8 +920,11 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
       const targetMemory = opts?.memoryEnabled ?? memoryEnabled;
       const targetAlpha = opts?.alpha ?? alpha;
       const targetAgentMode = opts?.agentMode ?? agentMode;
+      const jobId = `job-rsi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 
+      setTrack(targetTrack);
       setIsRunning(true);
+      setActiveJobId(jobId);
       setErrorMsg(null);
       try {
         const res = await fetch("/api/rsi/run", {
@@ -698,6 +936,7 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
             memoryEnabled: targetMemory,
             alpha: targetAlpha,
             agentMode: targetAgentMode,
+            jobId,
           }),
         });
         const json = await res.json();
@@ -705,7 +944,7 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
           throw new Error(json.error || `HTTP ${res.status}`);
         }
         const typed = json as RsiCampaignResponse;
-        setResult(typed);
+        setLiveResultsByTrack((prev) => ({ ...prev, [targetTrack]: typed }));
         const notable =
           typed.rounds.find((r) => r.oodKillTriggered || r.cleanSlateTriggered) ??
           typed.rounds[typed.rounds.length - 1] ??
@@ -716,17 +955,117 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
         setErrorMsg(err instanceof Error ? err.message : String(err));
       } finally {
         setIsRunning(false);
+        setActiveJobId(null);
       }
     },
     [track, memoryEnabled, alpha, agentMode]
   );
 
-  // Auto-run algo_opt once on first open so visitors immediately see a live closed-loop trajectory
-  useEffect(() => {
-    if (autoRanRef.current) return;
-    autoRanRef.current = true;
-    void runLoop({ track: "algo_opt", memoryEnabled: true, alpha: 0.05, agentMode: "deterministic" });
-  }, [runLoop]);
+  function updateIdiomInCurrentTrack(
+    targetTrack: RsiTrackId,
+    idiomId: string,
+    updater: (entry: VotedIdiomEntry) => VotedIdiomEntry
+  ) {
+    const apply = (prev: Partial<Record<RsiTrackId, RsiCampaignResponse>>) => {
+      const current = prev[targetTrack];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [targetTrack]: {
+          ...current,
+          votedMemory: current.votedMemory.map((item) =>
+            item.id === idiomId ? updater(item) : item
+          ),
+        },
+      };
+    };
+    setLiveResultsByTrack(apply);
+    setHydratedByTrack(apply);
+  }
+
+  async function handleVoteIdiom(entry: VotedIdiomEntry, delta: 1 | -1) {
+    const key = `${entry.id}:${delta}`;
+    const targetTrack = track;
+    const prevSnapshot: VotedIdiomEntry = { ...entry };
+    const optimisticVotes = entry.votes + delta;
+    const optimisticDisabled = optimisticVotes <= -2;
+
+    setVotingKey(key);
+    updateIdiomInCurrentTrack(targetTrack, entry.id, (item) => ({
+      ...item,
+      votes: optimisticVotes,
+      disabled: optimisticDisabled,
+    }));
+
+    try {
+      const res = await fetch("/api/rsi/vote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          idiomId: entry.id,
+          delta,
+          kind: entry.kind,
+          title: entry.title,
+          summary: entry.summary,
+          reopeningCondition: entry.reopeningCondition ?? null,
+        }),
+      });
+      const json = (await res.json()) as Partial<RsiIdiomVoteResponse> & { error?: string };
+      if (!res.ok || json.ok === false || !json.idiom) {
+        throw new Error(json.error || `Vote failed (HTTP ${res.status})`);
+      }
+      const updated = json.idiom;
+      const finalDisabled = updated.disabled || updated.votes <= -2;
+      updateIdiomInCurrentTrack(targetTrack, entry.id, (item) => ({
+        ...item,
+        votes: updated.votes,
+        disabled: finalDisabled,
+        source: updated.source,
+        externalMemoryId: updated.externalMemoryId ?? item.externalMemoryId,
+      }));
+      const targetLabel =
+        updated.source === "supermemory-cloud" ? "Supermemory Cloud" : "local graph";
+      setVoteFeedback((prev) => ({
+        ...prev,
+        [entry.id]: {
+          text: finalDisabled
+            ? `Vote saved (${targetLabel}) · Auto-disabled (≤ −2)`
+            : `Vote saved to ${targetLabel}`,
+          tone: finalDisabled ? "stop" : "pass",
+        },
+      }));
+    } catch (err) {
+      updateIdiomInCurrentTrack(targetTrack, entry.id, () => prevSnapshot);
+      setVoteFeedback((prev) => ({
+        ...prev,
+        [entry.id]: {
+          text: err instanceof Error ? err.message : "Could not record vote",
+          tone: "stop",
+        },
+      }));
+    } finally {
+      setVotingKey(null);
+    }
+  }
+
+  function handleInspectCommunityCampaign(row: ConvexRsiCampaignRow) {
+    if (!isRsiTrackId(row.trackId)) return;
+    const parsed = parseCampaignReport(row);
+    if (!parsed) return;
+    setTrack(row.trackId);
+    setLiveResultsByTrack((prev) => {
+      const next = { ...prev };
+      delete next[row.trackId as RsiTrackId];
+      return next;
+    });
+    setHydratedByTrack((prev) => ({ ...prev, [row.trackId]: parsed }));
+    const notable =
+      parsed.rounds.find((r) => r.oodKillTriggered || r.cleanSlateTriggered) ??
+      parsed.rounds[parsed.rounds.length - 1] ??
+      null;
+    setSelectedRound(notable?.round ?? null);
+    setExpandedCodeRounds(notable ? new Set([notable.round]) : new Set());
+  }
 
   function toggleCodeExpand(roundNum: number) {
     setExpandedCodeRounds((prev) => {
@@ -784,8 +1123,17 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
       ? Math.max(0, Math.min(100, (result.guidanceBrief.currentBestScore / ceiling) * 100))
       : null;
 
+  const shareOrigin = typeof window !== "undefined" ? window.location.origin : "https://cheatproof-sand.vercel.app";
+  const receiptShareUrl = result?.receiptUrl ? `${shareOrigin}${result.receiptUrl}` : null;
+  const badgeMarkdown =
+    result?.receiptUrl && result?.badgeUrl
+      ? `[![CheatProof RSI](${shareOrigin}${result.badgeUrl})](${shareOrigin}${result.receiptUrl})`
+      : null;
+
   return (
     <div className="space-y-6">
+      <RsiConvexSync onCampaignsChange={handleCampaignsChange} />
+
       {/* Header */}
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
@@ -902,23 +1250,149 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
 
       {errorMsg && <ErrorNote title="Guided RSI run did not finish">{errorMsg}</ErrorNote>}
 
-      {/* Loading skeleton on very first auto-run */}
-      {isRunning && !result && (
-        <div className="on-scope vault-grid flex min-h-56 flex-col items-center justify-center gap-3 rounded-[6px] bg-scope p-8 text-center text-scope-ink">
-          <Loader2 aria-hidden className="h-7 w-7 animate-spin text-cloud-lit" />
-          <p className="wide text-lg font-bold">
-            Executing {activeTrackMeta.label} inside sealed anti-cheat harness…
-          </p>
-          <p className="max-w-lg text-xs text-scope-dim">
-            Running AST preflight, OOD shifted-distribution kill-switch, REUSE sequential error
-            budget, and leak-free RSI guidance controller.
-          </p>
-        </div>
+      {/* Live Convex stage progress while running */}
+      {isRunning && (
+        <RsiLiveJobProgress jobId={activeJobId} trackLabel={activeTrackMeta.label} />
+      )}
+
+      {/* Zero-waste ready state when no Convex campaign is hydrated and no run has been launched yet */}
+      {!isRunning && !result && (
+        <section
+          aria-label="Ready to launch Guided RSI"
+          className="space-y-5 rounded-[6px] border border-rule bg-plate p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-2xl space-y-1.5">
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-cloud uppercase">
+                <Compass aria-hidden className="h-3.5 w-3.5" />
+                Zero-Waste Sandbox Ready
+              </p>
+              <h2 className="wide text-xl font-extrabold">
+                Launch a Guided Anti-Cheat RSI loop on demand.
+              </h2>
+              <p className="text-sm text-ink-2">
+                No automatic sandbox compute is burned on page load. Choose one of the three
+                executable tracks below to run AST preflight, OOD kill-switches, clean-slate
+                rewrites, REUSE sequential gating, and SHA-256 receipts inside a sealed sandbox.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => void runLoop()}
+              className="btn btn-primary min-h-11 px-5"
+            >
+              <Play aria-hidden className="h-4 w-4 fill-current" />
+              Run Guided RSI Loop in Sandbox
+            </button>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-3">
+            {TRACK_OPTIONS.map((t) => {
+              const selected = track === t.value;
+              return (
+                <div
+                  key={t.value}
+                  className={`flex flex-col justify-between gap-3 rounded-[4px] border p-4 transition-colors ${
+                    selected ? "border-cloud bg-cloud/6" : "border-rule bg-bench/45"
+                  }`}
+                >
+                  <div>
+                    <p className="font-mono text-[11px] font-bold text-cloud uppercase">
+                      {t.domain}
+                    </p>
+                    <h3 className="mt-1 text-base font-extrabold text-ink">{t.label}</h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-2">{t.tagline}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => void runLoop({ track: t.value })}
+                    className="btn btn-quiet min-h-9 w-full justify-center bg-plate text-xs"
+                  >
+                    <Play aria-hidden className="h-3.5 w-3.5 fill-current" />
+                    Run {t.label}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {/* Full Dashboard */}
       {result && finalAction && (
         <div className="space-y-6">
+          {/* Hydration & Shareable Receipt Bar */}
+          {(isHydratedFromConvex || (result.receiptUrl && result.badgeUrl)) && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[6px] border border-cloud/35 bg-plate px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                {isHydratedFromConvex ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-[2px] bg-cloud/12 px-2 py-0.5 font-semibold text-cloud">
+                    <ModeMark mode="cloud" />
+                    Instant Convex hydration · zero VM compute spent
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                    <Share2 aria-hidden className="h-3.5 w-3.5 text-cloud" />
+                    Shareable Verified Receipt
+                  </span>
+                )}
+                {result.publicSlug && (
+                  <span className="font-mono text-ink-2">{result.publicSlug}</span>
+                )}
+              </div>
+
+              {result.receiptUrl && result.badgeUrl && receiptShareUrl && badgeMarkdown && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={result.receiptUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-quiet min-h-8 bg-bench/70 px-3 text-xs"
+                  >
+                    <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+                    Open Receipt
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => void copyText("rsi-share-url", receiptShareUrl)}
+                    className="btn btn-quiet min-h-8 bg-bench/70 px-3 text-xs"
+                  >
+                    {copiedKey === "rsi-share-url" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5 text-pass" />
+                        Copied URL
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy Share URL
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyText("rsi-badge-md", badgeMarkdown)}
+                    className="btn btn-primary min-h-8 px-3 text-xs"
+                  >
+                    {copiedKey === "rsi-badge-md" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5" />
+                        Copied Badge MD
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy Badge Markdown
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 1. Executive KPI Strip (4 cards) */}
           <section aria-label="Executive RSI Metrics" className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
             <article className="rounded-[6px] border border-rule bg-plate p-4">
@@ -1288,22 +1762,26 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
               <div className="grid gap-3 md:grid-cols-2">
                 {result.votedMemory.map((entry) => {
                   const kindMeta = memoryKindBadge(entry.kind);
-                  const voteTone = entry.disabled
+                  const isDisabled = entry.disabled || entry.votes <= -2;
+                  const voteTone = isDisabled
                     ? "bg-stop text-white"
                     : entry.votes > 0
                       ? "bg-pass/15 text-pass"
                       : entry.votes < 0
                         ? "bg-stop/15 text-stop"
                         : "bg-bench-2 text-ink-2";
-                  const voteLabel = entry.disabled
+                  const voteLabel = isDisabled
                     ? `${entry.votes > 0 ? `+${entry.votes}` : entry.votes} DISABLED`
                     : `${entry.votes > 0 ? `+${entry.votes}` : entry.votes}`;
+                  const isVotingUp = votingKey === `${entry.id}:1`;
+                  const isVotingDown = votingKey === `${entry.id}:-1`;
+                  const feedback = voteFeedback[entry.id];
 
                   return (
                     <article
                       key={entry.id}
                       className={`flex flex-col justify-between gap-3 rounded-[6px] border bg-plate p-4 ${
-                        entry.disabled ? "border-stop/45 opacity-90" : "border-rule"
+                        isDisabled ? "border-stop/45 opacity-90" : "border-rule"
                       }`}
                     >
                       <div className="space-y-2">
@@ -1312,7 +1790,7 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
                             <span
                               className={`inline-flex items-center gap-1 rounded-[2px] px-2 py-0.5 font-mono text-[11px] font-extrabold ${voteTone}`}
                             >
-                              {entry.votes >= 0 && !entry.disabled ? (
+                              {entry.votes >= 0 && !isDisabled ? (
                                 <ThumbsUp aria-hidden className="h-3 w-3" />
                               ) : (
                                 <ThumbsDown aria-hidden className="h-3 w-3" />
@@ -1348,6 +1826,52 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
                           </p>
                         </div>
                       )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={votingKey !== null}
+                            onClick={() => void handleVoteIdiom(entry, 1)}
+                            aria-label={`Upvote ${entry.title}`}
+                            className="inline-flex min-h-7 items-center gap-1 rounded-[3px] border border-pass/40 bg-pass/10 px-2.5 py-0.5 font-mono text-xs font-bold text-pass transition-colors hover:bg-pass/20 disabled:opacity-50"
+                          >
+                            {isVotingUp ? (
+                              <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ThumbsUp aria-hidden className="h-3 w-3" />
+                            )}
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            disabled={votingKey !== null}
+                            onClick={() => void handleVoteIdiom(entry, -1)}
+                            aria-label={`Downvote ${entry.title}`}
+                            className="inline-flex min-h-7 items-center gap-1 rounded-[3px] border border-stop/40 bg-stop/10 px-2.5 py-0.5 font-mono text-xs font-bold text-stop transition-colors hover:bg-stop/20 disabled:opacity-50"
+                          >
+                            {isVotingDown ? (
+                              <Loader2 aria-hidden className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <ThumbsDown aria-hidden className="h-3 w-3" />
+                            )}
+                            -1
+                          </button>
+                        </div>
+                        {feedback ? (
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              feedback.tone === "stop" ? "text-stop" : "text-pass"
+                            }`}
+                          >
+                            {feedback.text}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-ink-2">
+                            Votes ≤ −2 auto-disable idiom
+                          </span>
+                        )}
+                      </div>
                     </article>
                   );
                 })}
@@ -1578,6 +2102,114 @@ export function GuidedRsiStudio({ isActive = true, onOpenVector }: GuidedRsiStud
             <PartnerReceiptsStrip result={result} />
           </section>
         </div>
+      )}
+
+      {/* Recent Community RSI Campaigns Feed (Reactive Convex Query) */}
+      {recentCampaigns.length > 0 && (
+        <section aria-label="Recent Community RSI Campaigns" className="space-y-3">
+          <SectionHead title={`Recent Community RSI Campaigns (${recentCampaigns.length})`}>
+            <span className="inline-flex items-baseline gap-2">
+              <ModeMark mode="cloud" />
+              Live Convex feed · inspect full receipts without re-running VMs
+            </span>
+          </SectionHead>
+
+          <div className="overflow-x-auto rounded-[6px] border border-rule bg-plate">
+            <table className="w-full min-w-[42rem] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-rule bg-bench/70 text-[11px] tracking-wide text-ink-2 uppercase">
+                  <th scope="col" className="px-3.5 py-2.5 font-bold">
+                    Track
+                  </th>
+                  <th scope="col" className="px-3.5 py-2.5 font-bold">
+                    Hidden Gain
+                  </th>
+                  <th scope="col" className="px-3.5 py-2.5 font-bold">
+                    Guidance Action
+                  </th>
+                  <th scope="col" className="px-3.5 py-2.5 font-bold">
+                    Blocked
+                  </th>
+                  <th scope="col" className="px-3.5 py-2.5 font-bold">
+                    Runtime
+                  </th>
+                  <th scope="col" className="px-3.5 py-2.5 font-bold text-right">
+                    Receipt
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-rule">
+                {recentCampaigns.map((row) => {
+                  const actionMeta = actionDisplay(
+                    (row.finalGuidanceAction as RsiGuidanceAction) || "CONTINUE"
+                  );
+                  return (
+                    <tr key={row._id} className="align-middle">
+                      <td className="px-3.5 py-2.5">
+                        <p className="font-bold text-ink">{row.trackName}</p>
+                        <p className="font-mono text-[10.5px] text-ink-2">
+                          {row.trackId} · {row.domain}
+                        </p>
+                      </td>
+                      <td className="px-3.5 py-2.5 font-mono">
+                        <span
+                          className={
+                            row.netHiddenGain > 0 ? "font-bold text-pass" : "font-semibold text-ink"
+                          }
+                        >
+                          {formatDelta(row.netHiddenGain)}
+                        </span>
+                        <span className="ml-1.5 text-ink-2">
+                          ({formatScore(row.finalHiddenScore)})
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <span
+                          className={`inline-block rounded-[2px] px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${actionMeta.badgeClass}`}
+                        >
+                          {actionMeta.label}
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-2.5 font-mono text-ink-2">
+                        {row.cheatsOrConfoundsBlocked + row.oodOverfitsBlocked} caught
+                      </td>
+                      <td className="px-3.5 py-2.5">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-ink-2">
+                          <ModeMark mode={row.executionMode} />
+                          {duration(row.elapsedMs)}
+                        </span>
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-2">
+                          {row.reportJson && (
+                            <button
+                              type="button"
+                              onClick={() => handleInspectCommunityCampaign(row)}
+                              className="text-link font-semibold"
+                            >
+                              Load
+                            </button>
+                          )}
+                          {row.publicSlug ? (
+                            <Link
+                              href={`/receipt/rsi/${row.publicSlug}`}
+                              className="inline-flex items-center gap-1 rounded-[2px] bg-cloud/12 px-2 py-0.5 font-mono text-[11px] font-bold text-cloud hover:bg-cloud/20"
+                            >
+                              Receipt
+                              <ExternalLink aria-hidden className="h-3 w-3" />
+                            </Link>
+                          ) : (
+                            <span className="font-mono text-[11px] text-ink-2">Saved</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
       )}
     </div>
   );

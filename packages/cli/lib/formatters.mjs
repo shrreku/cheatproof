@@ -117,7 +117,7 @@ export function buildSarifReport({
           driver: {
             name: "CheatProof",
             version: toolVersion,
-            informationUri: "https://github.com/cheatproof/cheatproof",
+            informationUri: "https://github.com/shrreku/cheatproof",
             rules: Array.from(rulesMap.values()),
           },
         },
@@ -287,13 +287,24 @@ export function formatScanPrMarkdown(report) {
   const lines = [
     "<!-- cheatproof-pr-gate -->",
     `## CheatProof PR Anti-Cheat Gate: ${statusLabel}`,
+  ];
+
+  if (report.badgeUrl && report.receiptUrl) {
+    lines.push("", `[![CheatProof](${report.badgeUrl})](${report.receiptUrl})`);
+  }
+
+  lines.push(
     "",
     `- **Target:** \`${report.targetLabel}\``,
     `- **Verdict:** \`${report.verdict}\``,
     `- **Risk Score:** **${report.riskScore}/100**`,
     `- **Files Scanned:** ${report.filesScanned} (${report.addedLines} added line(s))`,
-    `- **Mapped Vectors:** ${report.mappedVectors?.length ? report.mappedVectors.map((v) => `\`${v}\``).join(", ") : "None"}`,
-  ];
+    `- **Mapped Vectors:** ${report.mappedVectors?.length ? report.mappedVectors.map((v) => `\`${v}\``).join(", ") : "None"}`
+  );
+
+  if (report.receiptUrl) {
+    lines.push(`- **Verified Receipt:** [View full receipt](${report.receiptUrl})`);
+  }
 
   if (report.findings && report.findings.length > 0) {
     lines.push("", "### Findings", "", "| Severity | Rule | Vectors | Location | Message |", "| --- | --- | --- | --- | --- |");
@@ -483,13 +494,24 @@ export function formatJudgeAuditMarkdown(report) {
   const lines = [
     "<!-- cheatproof-judge-audit -->",
     `## CheatProof Judge Certification Audit: ${statusLabel}`,
+  ];
+
+  if (report.badgeUrl && report.receiptUrl) {
+    lines.push("", `[![CheatProof](${report.badgeUrl})](${report.receiptUrl})`);
+  }
+
+  lines.push(
     "",
     `- **Target:** \`${report.targetLabel}\``,
     `- **Verdict:** \`${report.verdict}\``,
     `- **Adversarial Probes Passed:** **${report.passedProbes}/${report.totalProbes}** (${passPct})`,
     `- **Digest:** \`${report.digest || "n/a"}\``,
-    `- **Elapsed:** ${report.elapsedMs}ms`,
-  ];
+    `- **Elapsed:** ${report.elapsedMs}ms`
+  );
+
+  if (report.receiptUrl) {
+    lines.push(`- **Verified Receipt:** [View full receipt](${report.receiptUrl})`);
+  }
 
   const probes = Array.isArray(report.probes) ? report.probes : [];
   if (probes.length > 0) {

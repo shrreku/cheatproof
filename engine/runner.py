@@ -1334,18 +1334,23 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "rsi-run":
         recalled_rules: list[dict[str, Any]] | None = None
+        voted_idioms: list[dict[str, Any]] | None = None
         if args.recalled_stdin:
             raw_in = sys.stdin.read().strip()
             if raw_in:
                 payload = json.loads(raw_in)
-                if isinstance(payload, dict) and isinstance(payload.get("recalledRules"), list):
-                    recalled_rules = payload["recalledRules"]
+                if isinstance(payload, dict):
+                    if isinstance(payload.get("recalledRules"), list):
+                        recalled_rules = payload["recalledRules"]
+                    if isinstance(payload.get("votedIdioms"), list):
+                        voted_idioms = payload["votedIdioms"]
         out = run_rsi_campaign(
             args.track,
             seed=args.seed,
             memory_enabled=(args.memory == "on"),
             alpha=args.alpha,
             recalled_rules=recalled_rules,
+            voted_idioms=voted_idioms,
         )
         print(json.dumps(out))
         return 0

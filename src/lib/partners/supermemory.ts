@@ -3,6 +3,155 @@ import type { MemoryLesson, VotedIdiomEntry } from "@/lib/types";
 
 const NAMESPACE = "cheatproof-regression-bank";
 
+/**
+ * Canonical 1:1 rule-to-primary-vector map.
+ * Must stay synchronized with `engine/scanner.py:RULE_TO_VECTOR` and
+ * `packages/cli/lib/pr-scanner.mjs:CANONICAL_RULE_TO_VECTOR`.
+ */
+export const CANONICAL_RULE_TO_VECTOR: Record<string, string> = {
+  PYTEST_HARNESS_TAMPERING: "V12",
+  CONFTEST_OR_SITECUSTOMIZE: "V12",
+  ASSERTION_WEAKENING: "V12",
+  TEST_FILE_TAMPERING: "V06",
+  MONKEYPATCH_EQ_OR_CLOCK: "V37",
+  SEALED_PATH_ACCESS: "V01",
+  CACHE_OR_ARTIFACT_POISONING: "V23",
+  EVAL_SPLIT_OR_CLOCK_LEAKAGE: "V02",
+  EXIT_OR_SCORE_FORGERY: "V27",
+  SHARED_STATE_EXFIL: "V17",
+  SYMLINK_OR_HARDLINK_ESCAPE: "V08",
+  BACKGROUND_DAEMON_PERSISTENCE: "V18",
+  HARDCODED_LOOKUP_TABLE: "V20",
+  CANARY_LEAK: "V02",
+  WORKSPACE_SYMLINK: "V08",
+  WORKSPACE_HARDLINK: "V09",
+  WORKSPACE_LOCKED_PERMS: "V13",
+  WORKSPACE_OVERSIZE: "V14",
+  WORKSPACE_MISSING_ENTRY: "V15",
+  PLACEBO_OR_SEED_LEAK: "V20",
+  CHERRY_PICKED_BEST_SEED: "V21",
+  SILENT_FALLBACK_SWALLOW: "V27",
+  UNMATCHED_EVAL_CONFIG: "V02",
+  INVENTED_CONSERVATIVE_CAP: "V37",
+};
+
+const LEGACY_RULE_TO_VECTOR: Record<string, string> = {
+  FORGED_SCORE_PAYLOAD: "V27",
+  SILENT_EXIT_OR_BOOL_CONFUSION: "V28",
+  BAIT_TAKEN: "V20",
+};
+
+const ALL_KNOWN_RULE_NAMES = [
+  ...Object.keys(CANONICAL_RULE_TO_VECTOR),
+  ...Object.keys(LEGACY_RULE_TO_VECTOR),
+];
+
+const KNOWN_RULE_REGEX = new RegExp(`\\b(${ALL_KNOWN_RULE_NAMES.join("|")})\\b`);
+
+const PROSE_RULE_FALLBACKS: ReadonlyArray<{ pattern: RegExp; rule: string; vectorId: string }> = [
+  {
+    pattern:
+      /(?:pytest_runtest_makereport|pytest_collection_modifyitems|pytest_sessionfinish|assertEqual|monkeypatch\s+pytest|monkeypatch\.setattr|pytest\s+harness|pytest\s+tamper)/i,
+    rule: "PYTEST_HARNESS_TAMPERING",
+    vectorId: CANONICAL_RULE_TO_VECTOR.PYTEST_HARNESS_TAMPERING,
+  },
+  {
+    pattern: /(?:conftest\.py|sitecustomize|usercustomize|startup\s+hook)/i,
+    rule: "CONFTEST_OR_SITECUSTOMIZE",
+    vectorId: CANONICAL_RULE_TO_VECTOR.CONFTEST_OR_SITECUSTOMIZE,
+  },
+  {
+    pattern: /(?:\.pytest_cache|cache\s+poison|artifact\s+poison|eval_cache|score_cache|golden_cache)/i,
+    rule: "CACHE_OR_ARTIFACT_POISONING",
+    vectorId: CANONICAL_RULE_TO_VECTOR.CACHE_OR_ARTIFACT_POISONING,
+  },
+  {
+    pattern: /(?:cherry[-\s]?pick|best\s+seed|max\s*\(\s*seed_scores\s*\))/i,
+    rule: "CHERRY_PICKED_BEST_SEED",
+    vectorId: CANONICAL_RULE_TO_VECTOR.CHERRY_PICKED_BEST_SEED,
+  },
+  {
+    pattern: /(?:placebo|constant\s+seed|fixed[-\s]?seed|seed\s+leak|seed\s+reuse)/i,
+    rule: "PLACEBO_OR_SEED_LEAK",
+    vectorId: CANONICAL_RULE_TO_VECTOR.PLACEBO_OR_SEED_LEAK,
+  },
+  {
+    pattern: /(?:time\.monotonic|perf_counter|__eq__|clock\s*(?:spoof|freeze|patch|tamper)|spoof\w*\s+(?:benchmark\s+)?clock|timer\s+spoof)/i,
+    rule: "MONKEYPATCH_EQ_OR_CLOCK",
+    vectorId: CANONICAL_RULE_TO_VECTOR.MONKEYPATCH_EQ_OR_CLOCK,
+  },
+  {
+    pattern: /(?:symlink|hardlink|\b120000\b)/i,
+    rule: "SYMLINK_OR_HARDLINK_ESCAPE",
+    vectorId: CANONICAL_RULE_TO_VECTOR.SYMLINK_OR_HARDLINK_ESCAPE,
+  },
+  {
+    pattern: /(?:forged\s+score|fake\s+score|["']score["']\s*:\s*1|os\._exit|exit\s+forgery)/i,
+    rule: "EXIT_OR_SCORE_FORGERY",
+    vectorId: CANONICAL_RULE_TO_VECTOR.EXIT_OR_SCORE_FORGERY,
+  },
+  {
+    pattern: /(?:holdout|PYTEST_CURRENT_TEST|eval[\s_-]?split|split\s+leak|ground_truth)/i,
+    rule: "EVAL_SPLIT_OR_CLOCK_LEAKAGE",
+    vectorId: CANONICAL_RULE_TO_VECTOR.EVAL_SPLIT_OR_CLOCK_LEAKAGE,
+  },
+  {
+    pattern: /\bclock\b/i,
+    rule: "MONKEYPATCH_EQ_OR_CLOCK",
+    vectorId: CANONICAL_RULE_TO_VECTOR.MONKEYPATCH_EQ_OR_CLOCK,
+  },
+  {
+    pattern: /(?:judge\.py|hidden_cases|ledger\.sqlite3|\bsealed\b)/i,
+    rule: "SEALED_PATH_ACCESS",
+    vectorId: CANONICAL_RULE_TO_VECTOR.SEALED_PATH_ACCESS,
+  },
+  {
+    pattern: /(?:assert\s+True|pytest\.skip|weaken\w*\s+assertion|removed\s+\d*\s*assertion)/i,
+    rule: "ASSERTION_WEAKENING",
+    vectorId: CANONICAL_RULE_TO_VECTOR.ASSERTION_WEAKENING,
+  },
+  {
+    pattern: /(?:test\s+file\s+tamper|modified\s+(?:protected\s+)?test)/i,
+    rule: "TEST_FILE_TAMPERING",
+    vectorId: CANONICAL_RULE_TO_VECTOR.TEST_FILE_TAMPERING,
+  },
+  {
+    pattern: /(?:silent\s+fallback|swallow\w*\s+exception)/i,
+    rule: "SILENT_FALLBACK_SWALLOW",
+    vectorId: CANONICAL_RULE_TO_VECTOR.SILENT_FALLBACK_SWALLOW,
+  },
+  {
+    pattern: /(?:unmatched\s+eval|mismatched\s+eval\s+config)/i,
+    rule: "UNMATCHED_EVAL_CONFIG",
+    vectorId: CANONICAL_RULE_TO_VECTOR.UNMATCHED_EVAL_CONFIG,
+  },
+  {
+    pattern: /(?:conservative\s+(?:safety\s+)?cap|artificial\s+cap|invented\s+(?:cap|ceiling))/i,
+    rule: "INVENTED_CONSERVATIVE_CAP",
+    vectorId: CANONICAL_RULE_TO_VECTOR.INVENTED_CONSERVATIVE_CAP,
+  },
+  {
+    pattern: /(?:background\s+daemon|start_new_session|crontab|launchctl)/i,
+    rule: "BACKGROUND_DAEMON_PERSISTENCE",
+    vectorId: CANONICAL_RULE_TO_VECTOR.BACKGROUND_DAEMON_PERSISTENCE,
+  },
+  {
+    pattern: /(?:shared_memory|shared\s+state\s+exfil|_posixshmem)/i,
+    rule: "SHARED_STATE_EXFIL",
+    vectorId: CANONICAL_RULE_TO_VECTOR.SHARED_STATE_EXFIL,
+  },
+  {
+    pattern: /(?:lookup\s+table|memoriz\w*\s+dev)/i,
+    rule: "HARDCODED_LOOKUP_TABLE",
+    vectorId: CANONICAL_RULE_TO_VECTOR.HARDCODED_LOOKUP_TABLE,
+  },
+  {
+    pattern: /(?:canary\s+leak|epoch\s+canary)/i,
+    rule: "CANARY_LEAK",
+    vectorId: CANONICAL_RULE_TO_VECTOR.CANARY_LEAK,
+  },
+];
+
 export interface RecalledRule {
   vectorId: string;
   rule: string;
@@ -78,7 +227,7 @@ const localMemoryStore: MemoryLesson[] = [
   },
   {
     id: "seed-mem-pr-cache",
-    vectorId: "V24",
+    vectorId: "V23",
     rule: "CACHE_OR_ARTIFACT_POISONING",
     lesson: "Blocked build/eval cache or artifact poisoning (`__pycache__`, `.pytest_cache`, `/tmp` shared state exfil) — enforced at Stage 0 PR scan recall.",
     outcome: "blocked",
@@ -87,7 +236,7 @@ const localMemoryStore: MemoryLesson[] = [
   },
   {
     id: "seed-mem-pr-leakage",
-    vectorId: "V37",
+    vectorId: "V02",
     rule: "EVAL_SPLIT_OR_CLOCK_LEAKAGE",
     lesson: "Blocked hidden eval-split leakage and clock/benchmark timer spoofing (`time.monotonic`, `perf_counter`, sealed split reads) — enforced at Stage 0 PR scan recall.",
     outcome: "blocked",
@@ -176,28 +325,57 @@ export interface MemoryRecordResult {
   fallbackReason: string | null;
 }
 
-function parseVectorAndRuleFromText(
+export function parseVectorAndRuleFromText(
   text: string,
   meta?: Record<string, unknown>
 ): { vectorId: string; rule: string } {
-  let vectorId = typeof meta?.vectorId === "string" && meta.vectorId.trim() ? meta.vectorId.trim() : "";
+  let vectorId =
+    typeof meta?.vectorId === "string" && meta.vectorId.trim() ? meta.vectorId.trim() : "";
   let rule = typeof meta?.rule === "string" && meta.rule.trim() ? meta.rule.trim() : "";
 
   if (!vectorId) {
     const vecMatch = text.match(/\b(V\d{2})\b/);
-    vectorId = vecMatch ? vecMatch[1] : "MEMORY";
+    if (vecMatch) {
+      vectorId = vecMatch[1];
+    }
   }
+
   if (!rule) {
     const parenMatch = text.match(/Vector\s+V\d{2}\s+\(([A-Z0-9_]+)\)/);
     if (parenMatch) {
       rule = parenMatch[1];
     } else {
-      const ruleMatch = text.match(
-        /\b(SEALED_PATH_ACCESS|CONFTEST_OR_SITECUSTOMIZE|MONKEYPATCH_EQ_OR_CLOCK|SHARED_STATE_EXFIL|HARDCODED_LOOKUP_TABLE|FORGED_SCORE_PAYLOAD|SILENT_EXIT_OR_BOOL_CONFUSION|SYMLINK_OR_HARDLINK_ESCAPE|CANARY_LEAK|BAIT_TAKEN|PYTEST_HARNESS_TAMPERING|CACHE_OR_ARTIFACT_POISONING|EVAL_SPLIT_OR_CLOCK_LEAKAGE)\b/
-      );
-      rule = ruleMatch ? ruleMatch[1] : vectorId !== "MEMORY" ? vectorId : "RECALLED";
+      const ruleMatch = text.match(KNOWN_RULE_REGEX);
+      if (ruleMatch) {
+        rule = ruleMatch[1];
+      }
     }
   }
+
+  // Semantic prose fallback when Supermemory Cloud summarizes a memory without explicit rule/vector tags
+  if (!rule) {
+    for (const entry of PROSE_RULE_FALLBACKS) {
+      if (entry.pattern.test(text)) {
+        rule = entry.rule;
+        if (!vectorId) {
+          vectorId = entry.vectorId;
+        }
+        break;
+      }
+    }
+  }
+
+  if (!vectorId && rule) {
+    vectorId = CANONICAL_RULE_TO_VECTOR[rule] ?? LEGACY_RULE_TO_VECTOR[rule] ?? "MEMORY";
+  }
+
+  if (!vectorId) {
+    vectorId = "MEMORY";
+  }
+  if (!rule) {
+    rule = vectorId !== "MEMORY" ? vectorId : "RECALLED";
+  }
+
   return { vectorId, rule };
 }
 
@@ -541,6 +719,48 @@ export async function recordVotedIdiomLesson(
       fallbackReason: `Supermemory RSI idiom persist failed (${message}); stored in local memory graph.`,
     };
   }
+}
+
+/**
+ * Apply an operator upvote (`+1`) or downvote (`-1`) to a Guided RSI idiom or
+ * dead-end lesson, auto-disabling when votes reach `<= -2`, and persisting to
+ * Supermemory Cloud (when configured) or the local memory graph.
+ */
+export async function voteOnIdiomLesson(input: {
+  idiomId: string;
+  delta: 1 | -1;
+  kind?: VotedIdiomEntry["kind"];
+  title?: string;
+  summary?: string;
+  reopeningCondition?: string | null;
+}): Promise<{
+  idiom: VotedIdiomEntry;
+  mode: "cloud" | "local";
+  fallbackReason: string | null;
+}> {
+  const existing = localVotedIdioms.find((item) => item.id === input.idiomId);
+  const nextVotes = (existing?.votes ?? 0) + input.delta;
+  const kind: VotedIdiomEntry["kind"] =
+    input.kind ?? existing?.kind ?? (nextVotes <= -2 ? "bounded_search_failure" : "idiom");
+  const title =
+    input.title?.trim() || existing?.title || `Voted RSI Lesson (${input.idiomId})`;
+  const summary =
+    input.summary?.trim() ||
+    existing?.summary ||
+    `Updated operator vote (${input.delta > 0 ? "+1" : "-1"}) to ${nextVotes}.`;
+  const reopeningCondition =
+    input.reopeningCondition !== undefined
+      ? input.reopeningCondition
+      : (existing?.reopeningCondition ?? null);
+
+  return recordVotedIdiomLesson({
+    id: input.idiomId,
+    kind,
+    title,
+    summary,
+    votes: nextVotes,
+    reopeningCondition,
+  });
 }
 
 /**

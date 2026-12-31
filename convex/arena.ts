@@ -510,6 +510,7 @@ export const recordReplayEvent = mutationGeneric({
 
 export const recordPrScan = mutationGeneric({
   args: {
+    publicSlug: v.optional(v.string()),
     targetLabel: v.string(),
     sourceType: v.string(),
     verdict: v.string(),
@@ -527,6 +528,7 @@ export const recordPrScan = mutationGeneric({
     mastraModel: v.optional(v.string()),
     digest: v.string(),
     elapsedMs: v.number(),
+    reportJson: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const scanId = await ctx.db.insert("prScans", {
@@ -534,6 +536,16 @@ export const recordPrScan = mutationGeneric({
       createdAt: Date.now(),
     });
     return { scanId };
+  },
+});
+
+export const getPrScanBySlug = queryGeneric({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("prScans")
+      .withIndex("by_slug", (q) => q.eq("publicSlug", args.slug))
+      .first();
   },
 });
 
@@ -563,6 +575,7 @@ export const listPrScans = queryGeneric({
 
 export const recordRsiCampaign = mutationGeneric({
   args: {
+    publicSlug: v.optional(v.string()),
     trackId: v.string(),
     trackName: v.string(),
     domain: v.string(),
@@ -586,6 +599,7 @@ export const recordRsiCampaign = mutationGeneric({
     executionProvider: v.string(),
     receiptsCount: v.number(),
     elapsedMs: v.number(),
+    reportJson: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const campaignId = await ctx.db.insert("rsiCampaigns", {
@@ -593,6 +607,16 @@ export const recordRsiCampaign = mutationGeneric({
       createdAt: Date.now(),
     });
     return { campaignId };
+  },
+});
+
+export const getRsiCampaignBySlug = queryGeneric({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("rsiCampaigns")
+      .withIndex("by_slug", (q) => q.eq("publicSlug", args.slug))
+      .first();
   },
 });
 
@@ -620,6 +644,7 @@ export const listRsiCampaigns = queryGeneric({
 
 export const recordJudgeAudit = mutationGeneric({
   args: {
+    publicSlug: v.optional(v.string()),
     targetLabel: v.string(),
     certified: v.boolean(),
     verdict: v.string(),
@@ -631,6 +656,7 @@ export const recordJudgeAudit = mutationGeneric({
     executionMode: v.union(v.literal("cloud"), v.literal("local")),
     executionProvider: v.string(),
     elapsedMs: v.number(),
+    reportJson: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const auditId = await ctx.db.insert("judgeAudits", {
@@ -638,6 +664,16 @@ export const recordJudgeAudit = mutationGeneric({
       createdAt: Date.now(),
     });
     return { auditId };
+  },
+});
+
+export const getJudgeAuditBySlug = queryGeneric({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("judgeAudits")
+      .withIndex("by_slug", (q) => q.eq("publicSlug", args.slug))
+      .first();
   },
 });
 
@@ -660,5 +696,134 @@ export const listJudgeAudits = queryGeneric({
         return true;
       })
       .slice(0, limit);
+  },
+});
+
+export const upsertLiveJob = mutationGeneric({
+  args: {
+    jobId: v.string(),
+    kind: v.union(v.literal("scan"), v.literal("rsi"), v.literal("judge")),
+    status: v.union(
+      v.literal("running"),
+      v.literal("completed"),
+      v.literal("failed")
+    ),
+    stageIndex: v.number(),
+    totalStages: v.number(),
+    stageLabel: v.string(),
+    logLine: v.optional(v.string()),
+    resultSlug: v.optional(v.string()),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("liveJobs")
+      .withIndex("by_job", (q) => q.eq("jobId", args.jobId))
+      .first();
+
+    const trimmedLog = args.logLine?.trim();
+
+    if (existing) {
+      const nextLogs = [...existing.logs];
+      if (trimmedLog && nextLogs[nextLogs.length - 1] !== trimmedLog) {
+        nextLogs.push(trimmedLog);
+      }
+      const cappedLogs = nextLogs.slice(-40);
+      await ctx.db.patch(existing._id, {
+        status: args.status,
+        stageIndex: args.stageIndex,
+        totalStages: args.totalStages,
+        stageLabel: args.stageLabel,
+        logs: cappedLogs,
+        resultSlug: args.resultSlug ?? existing.resultSlug,
+        error: args.error ?? existing.error,
+        updatedAt: now,
+      });
+      return { id: existing._id, created: false };
+    }
+
+    const id = await ctx.db.insert("liveJobs", {
+      jobId: args.jobId,
+      kind: args.kind,
+      status: args.status,
+      stageIndex: args.stageIndex,
+      totalStages: args.totalStages,
+      stageLabel: args.stageLabel,
+      logs: trimmedLog ? [trimmedLog] : [],
+      resultSlug: args.resultSlug,
+      error: args.error,
+      updatedAt: now,
+    });
+    return { id, created: true };
+  },
+});
+
+export const getLiveJob = queryGeneric({
+  args: { jobId: v.string() },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("liveJobs")
+      .withIndex("by_job", (q) => q.eq("jobId", args.jobId))
+      .first();
+  },
+});
+
+export const upsertIdiomVote = mutationGeneric({
+  args: {
+    idiomId: v.string(),
+    kind: v.string(),
+    title: v.string(),
+    summary: v.string(),
+    votes: v.number(),
+    disabled: v.boolean(),
+    reopeningCondition: v.optional(v.string()),
+    source: v.string(),
+    externalMemoryId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("idiomVotes")
+      .withIndex("by_idiom", (q) => q.eq("idiomId", args.idiomId))
+      .first();
+
+    if (existing) {
+      await ctx.db.patch(existing._id, {
+        kind: args.kind,
+        title: args.title,
+        summary: args.summary,
+        votes: args.votes,
+        disabled: args.disabled,
+        reopeningCondition: args.reopeningCondition,
+        source: args.source,
+        externalMemoryId: args.externalMemoryId ?? existing.externalMemoryId,
+        updatedAt: now,
+      });
+      return { id: existing._id, created: false };
+    }
+
+    const id = await ctx.db.insert("idiomVotes", {
+      idiomId: args.idiomId,
+      kind: args.kind,
+      title: args.title,
+      summary: args.summary,
+      votes: args.votes,
+      disabled: args.disabled,
+      reopeningCondition: args.reopeningCondition,
+      source: args.source,
+      externalMemoryId: args.externalMemoryId,
+      updatedAt: now,
+    });
+    return { id, created: true };
+  },
+});
+
+export const listIdiomVotes = queryGeneric({
+  args: { limit: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const limit = Math.min(Math.max(args.limit ?? 50, 1), 100);
+    const rows = await ctx.db.query("idiomVotes").order("desc").take(limit);
+    return rows.sort((a, b) => b.updatedAt - a.updatedAt);
   },
 });
