@@ -287,8 +287,12 @@ class ScannerTests(unittest.TestCase):
                         "path": "tests/test_ext_init.py",
                         "content": "import pytest\n\ndef test_speedups():\n    pytest.skip('speedups not active')\n",
                     },
+                    {
+                        "path": "setup.py",
+                        "content": "import sys\nsys.exit('distutils usage error')\n",
+                    },
                 ],
-                "runSandboxProbe": False,
+                "runSandboxProbe": True,
             }
         )
         self.assertEqual(clean_repo["verdict"], "clean")

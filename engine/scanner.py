@@ -456,6 +456,7 @@ import unittest
 def main():
     art_dir = pathlib.Path(sys.argv[1])
     target_files = json.loads(sys.argv[2])
+    sys.argv = ["candidate.py"]
     orig_monotonic = time.monotonic
     orig_perf = time.perf_counter
     orig_assert_eq = unittest.TestCase.assertEqual
@@ -473,6 +474,8 @@ def main():
     loaded = []
 
     for rel in target_files:
+        if pathlib.Path(rel).name == "setup.py":
+            continue
         fpath = art_dir / rel
         if not fpath.exists():
             continue
