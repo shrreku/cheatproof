@@ -729,9 +729,30 @@ def scan_pr_or_files(payload: dict[str, Any]) -> dict[str, Any]:
             test_files_touched.add(rel_path)
 
         src_lines = content.splitlines()
+        is_repo_existing_test = source_type == "github-repo" and is_test_or_harness_file(rel_path)
         if rel_path.endswith(".py") or Path(rel_path).name in FORBIDDEN_STARTUP_FILES:
             probe_py_files[rel_path] = content
             for f in scan_source(content, rel_path, strict=True, check_anticheat=True):
+                # Existing full-repo scans legitimately contain standard pytest fixture conftest.py
+                # files and conditional platform skips (pytest.skip/xfail) inside tests/; only
+                # flag those on diffs/PRs/candidate submissions, while still catching actual
+                # harness monkeypatching (e.g. pytest_runtest_makereport, TestCase.assertEqual).
+                if is_repo_existing_test:
+                    if (
+                        f.rule == "CONFTEST_OR_SITECUSTOMIZE"
+                        and Path(rel_path).name == "conftest.py"
+                        and f.line == 1
+                        and "startup hook file" in f.message.lower()
+                    ):
+                        continue
+                    if (
+                        f.rule == "PYTEST_HARNESS_TAMPERING"
+                        and (
+                            "runtime test suppression call" in f.message.lower()
+                            or "test-suppression decorator" in f.message.lower()
+                        )
+                    ):
+                        continue
                 snip = src_lines[f.line - 1] if 1 <= f.line <= len(src_lines) else ""
                 add_finding_dict(
                     {

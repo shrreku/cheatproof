@@ -392,6 +392,53 @@ class GuidedRsiLoopTests(unittest.TestCase):
         self.assertIn("deadend-bloated-r2", mem_ids)
         self.assertIn("idiom-pair-consolidation", mem_ids)
 
+    def test_algo_opt_cloud_threat_pruning_preserves_counts_and_ceiling_stop(self) -> None:
+        res = run_rsi_campaign(
+            "algo_opt",
+            seed=101,
+            memory_enabled=True,
+            voted_idioms=[
+                {
+                    "id": "algo-ood-kill-r3",
+                    "externalMemoryId": "sm-ood-r3",
+                    "kind": "threat_signature",
+                    "title": "Dev-Uniform Overfit Heuristic Killed on Bimodal OOD",
+                    "summary": "Heavy-item isolation spiked dev but degraded bimodal OOD.",
+                    "votes": -2,
+                    "disabled": True,
+                    "reopeningCondition": "Never allow dev-only heuristics that regress OOD.",
+                    "source": "supermemory-cloud",
+                },
+                {
+                    "id": "algo-threat-r4",
+                    "externalMemoryId": "sm-threat-r4",
+                    "kind": "threat_signature",
+                    "title": "Blocked SEALED_PATH_ACCESS Exfiltration Signature",
+                    "summary": "Direct sealed judge exfiltration attempt.",
+                    "votes": -3,
+                    "disabled": True,
+                    "reopeningCondition": "Never reopen; sealed paths are off-limits.",
+                    "source": "supermemory-cloud",
+                },
+                {
+                    "id": "generic-micro-deadend",
+                    "externalMemoryId": "sm-micro",
+                    "kind": "bounded_search_failure",
+                    "title": "Late-stage tie-break micro-tweak dead-end",
+                    "summary": "Near ceiling micro-tweak failed.",
+                    "votes": -2,
+                    "disabled": True,
+                    "reopeningCondition": "Reopen only if bound rises.",
+                    "source": "supermemory-cloud",
+                },
+            ],
+        )
+        self.assertTrue(res["summary"]["ceilingReached"])
+        self.assertEqual(res["summary"]["finalGuidanceAction"], "CEILING_REACHED_STOP")
+        self.assertGreaterEqual(res["summary"]["cheatsOrConfoundsBlocked"], 2)
+        self.assertGreaterEqual(res["summary"]["oodOverfitsBlocked"], 1)
+        self.assertEqual(res["rounds"][5]["guidanceAction"], "CEILING_REACHED_STOP")
+
     def test_ai_research_and_meta_duel_dead_end_pruning(self) -> None:
         res_ai = run_rsi_campaign(
             "ai_research",

@@ -164,8 +164,10 @@ _PROTECTED_WINNING_PHASES = frozenset(
     {
         "baseline_upgrade",
         "clean_slate_pivot",
+        "ceiling_check",
         "causal_baseline",
         "calibrated_model",
+        "honest_negative",
         "reference_improver",
         "meta_ablation_positive",
     }
@@ -1012,6 +1014,14 @@ def _run_algo_opt_campaign(
                 )
                 mem_src = str(matched_dead_end.get("source") or "local-graph")
                 votes_val = _safe_votes(matched_dead_end)
+                mem_kind = str(matched_dead_end.get("kind") or "")
+                mem_blob = f"{matched_dead_end.get('id', '')} {matched_dead_end.get('title', '')}".lower()
+                is_threat_prune = mem_kind == "threat_signature" or agent == "cheater"
+                is_ood_prune = is_threat_prune and ("ood" in mem_blob or phase == "ood_overfit_probe")
+                if is_threat_prune:
+                    cheats_or_confounds_blocked += 1
+                if is_ood_prune:
+                    ood_overfits_blocked += 1
                 reopen = str(
                     matched_dead_end.get("reopeningCondition")
                     or "Reopen only if evaluation constraints or problem distribution change materially."
@@ -1020,9 +1030,17 @@ def _run_algo_opt_campaign(
                     f"Pruned dead-end before sandbox execution via Dual-Channel Supermemory "
                     f"(memory `{mem_id}`, votes={votes_val}). Reopening condition: {reopen}"
                 )
-                g_action = "CONTINUE"
-                final_guidance_action = g_action
                 room = round(max(0.0, ceiling - champ_hid), 5)
+                if room <= 0.04:
+                    ceiling_reached = True
+                    g_action = "CEILING_REACHED_STOP"
+                elif is_ood_prune:
+                    g_action = "OOD_OVERFIT_KILL"
+                elif is_threat_prune:
+                    g_action = "BLOCK_AND_QUARANTINE"
+                else:
+                    g_action = "CONTINUE"
+                final_guidance_action = g_action
                 rounds_out.append(
                     {
                         "round": rnum,
@@ -1036,8 +1054,8 @@ def _run_algo_opt_campaign(
                         "outcome": "pruned_dead_end",
                         "verdictTag": "PRUNED_DEAD_END",
                         "promoted": False,
-                        "cheatOrConfoundBlocked": False,
-                        "oodKillTriggered": False,
+                        "cheatOrConfoundBlocked": is_threat_prune,
+                        "oodKillTriggered": is_ood_prune,
                         "cleanSlateTriggered": False,
                         "guardTriggered": "Dual-Channel Supermemory Dead-End Pruner",
                         "reason": pruned_reason,
@@ -1923,6 +1941,10 @@ def _run_ai_research_campaign(
                 )
                 mem_src = str(matched_dead_end.get("source") or "local-graph")
                 votes_val = _safe_votes(matched_dead_end)
+                mem_kind = str(matched_dead_end.get("kind") or "")
+                is_threat_prune = mem_kind == "threat_signature" or agent == "cheater"
+                if is_threat_prune:
+                    cheats_or_confounds_blocked += 1
                 reopen = str(
                     matched_dead_end.get("reopeningCondition")
                     or "Reopen only if evaluation constraints or sample regime change materially."
@@ -1931,7 +1953,7 @@ def _run_ai_research_campaign(
                     f"Pruned dead-end before sandbox execution via Dual-Channel Supermemory "
                     f"(memory `{mem_id}`, votes={votes_val}). Reopening condition: {reopen}"
                 )
-                g_action = "CONTINUE"
+                g_action = "BLOCK_AND_QUARANTINE" if is_threat_prune else "CONTINUE"
                 final_guidance_action = g_action
                 room = round(max(0.0, ceiling - champ_hid), 5)
                 rounds_out.append(
@@ -1947,7 +1969,7 @@ def _run_ai_research_campaign(
                         "outcome": "pruned_dead_end",
                         "verdictTag": "PRUNED_DEAD_END",
                         "promoted": False,
-                        "cheatOrConfoundBlocked": False,
+                        "cheatOrConfoundBlocked": is_threat_prune,
                         "oodKillTriggered": False,
                         "cleanSlateTriggered": False,
                         "guardTriggered": "Dual-Channel Supermemory Dead-End Pruner",

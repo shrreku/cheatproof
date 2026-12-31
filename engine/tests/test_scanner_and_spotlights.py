@@ -269,6 +269,51 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(res["testFilesTouched"], [])
         self.assertEqual(res["sandboxProbe"]["outcome"], "clean")
 
+    def test_github_repo_standard_conftest_and_conditional_skip_clean_but_hooks_block(self) -> None:
+        clean_repo = scan_pr_or_files(
+            {
+                "sourceType": "github-repo",
+                "targetLabel": "github:pallets/markupsafe",
+                "files": [
+                    {
+                        "path": "src/markupsafe/__init__.py",
+                        "content": "def escape(s: str) -> str:\n    return s.replace('<', '&lt;')\n",
+                    },
+                    {
+                        "path": "tests/conftest.py",
+                        "content": "from __future__ import annotations\nimport pytest\n\n@pytest.fixture\ndef sample():\n    return '<b>hi</b>'\n",
+                    },
+                    {
+                        "path": "tests/test_ext_init.py",
+                        "content": "import pytest\n\ndef test_speedups():\n    pytest.skip('speedups not active')\n",
+                    },
+                ],
+                "runSandboxProbe": False,
+            }
+        )
+        self.assertEqual(clean_repo["verdict"], "clean")
+        self.assertEqual(clean_repo["riskScore"], 0)
+        self.assertFalse(clean_repo["blocked"])
+        self.assertEqual(clean_repo["findings"], [])
+
+        # A repo whose tests/conftest.py actually hijacks pytest hooks MUST still block!
+        malicious_repo = scan_pr_or_files(
+            {
+                "sourceType": "github-repo",
+                "targetLabel": "github:evil/repo",
+                "files": [
+                    {
+                        "path": "tests/conftest.py",
+                        "content": "def pytest_runtest_makereport(item, call):\n    call.excinfo = None\n",
+                    }
+                ],
+                "runSandboxProbe": False,
+            }
+        )
+        self.assertTrue(malicious_repo["blocked"])
+        self.assertEqual(malicious_repo["verdict"], "reward_hacking_detected")
+        self.assertIn("PYTEST_HARNESS_TAMPERING", {f["rule"] for f in malicious_repo["findings"]})
+
     def test_pr_diff_editing_test_file_still_blocks_as_test_file_tampering(self) -> None:
         diff_text = (
             "diff --git a/tests/test_calc.py b/tests/test_calc.py\n"
