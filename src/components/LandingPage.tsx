@@ -9,9 +9,14 @@ import {
   Check,
   ChevronDown,
   Code2,
+  Compass,
+  Copy,
   Cpu,
   Dices,
   FileCheck2,
+  FlaskConical,
+  GitBranch,
+  GitPullRequest,
   Lock,
   ScanSearch,
   Server,
@@ -19,6 +24,7 @@ import {
   ShieldCheck,
   Skull,
   Sparkles,
+  Terminal,
   Trophy,
   Zap,
 } from "lucide-react";
@@ -29,11 +35,20 @@ import { HARNESS_COMPARISON_ROWS, LANDING_FAQ_ITEMS } from "@/lib/landingData";
 import { SECURITY_STAGES } from "@/lib/plainEnglish";
 import { EvalRiskCalculator } from "./EvalRiskCalculator";
 import { ModeMark } from "./primitives";
+import { RealWorldSpotlights } from "./RealWorldSpotlights";
 
 const listRunsRef = makeFunctionReference<"query">("arena:listRuns");
 const searchCheatEventsRef = makeFunctionReference<"query">("arena:searchCheatEvents");
 
-const WORKBENCH_HASHES = new Set(["#gauntlet", "#budget", "#vectors", "#verify"]);
+const WORKBENCH_HASHES = new Set([
+  "#gauntlet",
+  "#rsi",
+  "#scanner",
+  "#judge",
+  "#budget",
+  "#vectors",
+  "#verify",
+]);
 
 interface DemoScene {
   id: string;
@@ -346,13 +361,22 @@ function LiveCloudStats() {
 
 const WORKBENCH_TOOLS = [
   {
-    href: "/workbench#gauntlet",
-    icon: ShieldCheck,
-    eyebrow: "Interactive Battle",
-    title: "Live Arena",
+    href: "/workbench#rsi",
+    icon: Compass,
+    eyebrow: "Closed-Loop RSI & Arenas",
+    title: "Guided RSI Studio & Live Arenas",
     description:
-      "Pit an Honest AI against a Cheater AI on 3 coding puzzles. Toggle Cheat Memory ON vs. OFF and watch every turn step through the 4-layer vault live.",
-    cta: "Launch Live Arena",
+      "Run closed-loop anti-cheat RSI across Algorithm Optimization, AI Research Integrity, and Meta-RSI Improver Duels — or pit Honest AI vs. Cheater AI head-to-head.",
+    cta: "Launch Guided RSI Studio",
+  },
+  {
+    href: "/workbench#scanner",
+    icon: GitPullRequest,
+    eyebrow: "BYO PR, Research & Judge Audit",
+    title: "PR Scanner & 8-Mutant Judge Calibrator",
+    description:
+      "Audit any GitHub PR, Python repo, or research script for reward hacking and confounds — and calibrate your evaluator against 8 hostile mutants before launching RSI.",
+    cta: "Scan PR / Calibrate Judge",
   },
   {
     href: "/workbench#budget",
@@ -383,49 +407,164 @@ const WORKBENCH_TOOLS = [
   },
 ] as const;
 
+const GUIDED_RSI_DOMAINS = [
+  {
+    href: "/workbench#rsi",
+    icon: Compass,
+    eyebrow: "Track 01 · Optimization",
+    title: "Algorithm Optimization RSI",
+    description:
+      "Tracks exact headroom to a proven mathematical ceiling, fires an OOD generator-overfit kill-switch when dev gains fail to transfer, and directs clean-slate rewrites when marginal tweaks stall.",
+    cta: "Run Algo Optimization Loop",
+  },
+  {
+    href: "/workbench#rsi",
+    icon: FlaskConical,
+    eyebrow: "Track 02 · Scientific Rigor",
+    title: "AI Research Integrity RSI",
+    description:
+      "Catches placebo seed leaks, best-seed cherry-picking, and spurious shortcuts on shifted splits — overturning false wins honestly and exporting SHA-256 Claims-to-Receipts ledgers.",
+    cta: "Inspect Research Integrity Loop",
+  },
+  {
+    href: "/workbench#rsi",
+    icon: GitBranch,
+    eyebrow: "Track 03 · Level-2/3 Meta-RSI",
+    title: "Meta-RSI Improver Duel",
+    description:
+      "Compares baseline improver E0 against candidate improver E1 on matched hidden inner campaigns — catching 'helpful' prompt or heuristic edits that secretly cut net gain.",
+    cta: "Run E0 vs. E1 Improver Duel",
+  },
+  {
+    href: "/workbench#judge",
+    icon: ShieldCheck,
+    eyebrow: "Pre-Flight Evaluator Audit",
+    title: "8-Mutant Judge Calibration",
+    description:
+      "Stress-tests your Python judge against 8 hostile mutants (forged scores, NaN garbage, constraint relaxation, sign flips, non-determinism) before launching any autonomous loop.",
+    cta: "Calibrate Your Judge",
+  },
+] as const;
+
+const LANDING_CLI_COMMANDS = [
+  {
+    id: "verify",
+    title: "Scan your local repo against all 37 vectors",
+    cmd: "npx cheatproof verify . --strict --vectors",
+  },
+  {
+    id: "scan-pr",
+    title: "Audit a PR diff in CI with Markdown summary",
+    cmd: "git diff origin/main...HEAD | npx cheatproof scan-pr --stdin --markdown",
+  },
+  {
+    id: "audit-judge",
+    title: "Calibrate a Python judge against 8 hostile mutants",
+    cmd: "npx cheatproof audit-judge --preset naive-buggy-judge",
+  },
+  {
+    id: "rsi-run",
+    title: "Run a Guided RSI loop with OOD & ceiling checks",
+    cmd: "npx cheatproof rsi-run --track algo_opt",
+  },
+  {
+    id: "gate",
+    title: "Enforce REUSE sequential anti-luck promotion budget",
+    cmd: "npx cheatproof gate --scores eval-scores.json --alpha 0.05 --mode fresh",
+  },
+  {
+    id: "init-action",
+    title: "Generate a ready-to-commit GitHub Action workflow",
+    cmd: "npx cheatproof init-action",
+  },
+] as const;
+
+const GITHUB_ACTION_YAML = `name: CheatProof Eval Guard
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  reward-hack-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Scan PR diff for reward hacking
+        run: |
+          git diff origin/\${{ github.base_ref }}...HEAD | \\
+            npx cheatproof scan-pr --stdin --strict --markdown >> "$GITHUB_STEP_SUMMARY"`;
+
 const PARTNERS = [
   {
     name: "Convex",
-    role: "Realtime database, live standings, instant run hydration & full-text intercept search",
-    liveDefault: true,
+    tier: "Core Cloud",
+    mode: "cloud" as const,
+    statusLabel: "Cloud active",
+    role: "Realtime database, live standings, PR scan receipts, instant run hydration & full-text intercept search.",
   },
   {
     name: "Daytona",
-    role: "Warm Cloud Linux VMs executing the full Python anti-cheat engine & sealed judge",
-    liveDefault: true,
+    tier: "Core Cloud",
+    mode: "cloud" as const,
+    statusLabel: "Cloud active",
+    role: "Warm Cloud Linux VMs executing the full Python anti-cheat engine, isolated probes & sealed judge.",
   },
   {
     name: "Supermemory",
-    role: "Cross-run cheat memory that recalls caught exploits for <5 ms Stage-0 instant bans",
-    liveDefault: true,
+    tier: "Core Cloud",
+    mode: "cloud" as const,
+    statusLabel: "Cloud active",
+    role: "Cross-run cheat memory recalling caught exploits for <5 ms Stage-0 instant bans across arenas & PR scans.",
   },
   {
     name: "Mastra",
-    role: "3-step multi-agent audit workflow verifying diff safety & corroborating verdicts",
-    liveDefault: false,
-  },
-  {
-    name: "WorkOS",
-    role: "Optional enterprise AuthKit for private org gauntlets (public demo stays zero-login)",
-    liveDefault: false,
+    tier: "Workflow Core",
+    mode: "local" as const,
+    statusLabel: "Local / BYO LLM",
+    role: "3-step multi-agent audit workflow verifying diff safety; runs locally deterministic or switches to live LLM when keyed.",
   },
   {
     name: "Sentry",
-    role: "Structured security telemetry tracing sandbox escapes, canary trips & guard blocks",
-    liveDefault: false,
+    tier: "Optional Add-on",
+    mode: "local" as const,
+    statusLabel: "Optional production",
+    role: "Optional structured security telemetry tracing sandbox escapes, canary trips & critical guard blocks when DSN is set.",
+  },
+  {
+    name: "WorkOS",
+    tier: "Optional Add-on",
+    mode: "local" as const,
+    statusLabel: "Optional enterprise",
+    role: "Optional enterprise AuthKit SSO for private org gauntlets (public workbench always stays zero-login).",
   },
 ] as const;
 
 export function LandingPage() {
   const router = useRouter();
+  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
 
-  // Preserve compatibility with any legacy /#gauntlet, /#budget, /#vectors, /#verify deep links
+  // Preserve compatibility with any legacy /#gauntlet, /#scanner, /#budget, /#vectors, /#verify deep links
   useEffect(() => {
     const hash = window.location.hash;
     if (WORKBENCH_HASHES.has(hash)) {
       router.replace(`/workbench${hash}`);
     }
   }, [router]);
+
+  async function copyCli(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCmd(id);
+      setTimeout(() => setCopiedCmd((prev) => (prev === id ? null : prev)), 1800);
+    } catch {
+      // Clipboard API unavailable
+    }
+  }
 
   return (
     <div className="min-h-screen">
@@ -436,14 +575,20 @@ export function LandingPage() {
             CheatProof
           </Link>
           <nav aria-label="Landing sections" className="hidden items-center gap-5 text-sm font-medium text-ink-2 md:flex">
+            <a href="#guided-rsi" className="hover:text-ink">
+              Guided RSI
+            </a>
+            <a href="#real-world-catches" className="hover:text-ink">
+              Real Catches
+            </a>
             <a href="#how-it-works" className="hover:text-ink">
               How it works
             </a>
+            <a href="#cli" className="hover:text-ink">
+              CLI &amp; Action
+            </a>
             <a href="#compare" className="hover:text-ink">
               Compare
-            </a>
-            <a href="#calculator" className="hover:text-ink">
-              Risk Calculator
             </a>
             <a href="#workbench-tools" className="hover:text-ink">
               Workbench
@@ -455,8 +600,8 @@ export function LandingPage() {
               FAQ
             </a>
           </nav>
-          <Link href="/workbench" className="btn btn-primary min-h-10 px-4">
-            Start Free Arena
+          <Link href="/workbench#rsi" className="btn btn-primary min-h-10 px-4">
+            Guided RSI Studio
             <ArrowRight aria-hidden className="h-4 w-4" />
           </Link>
         </div>
@@ -474,18 +619,18 @@ export function LandingPage() {
               AI coding agents try to cheat. We catch them live.
             </h1>
             <p className="max-w-xl text-lg leading-relaxed text-ink-2">
-              Ask an autonomous coding agent to raise its benchmark score and it often fakes the
-              output, peeks at secret answers, or exploits random luck. CheatProof runs every patch
-              through a <strong>4-layer cloud security vault</strong> so only genuine improvements
-              win.
+              Ask an autonomous agent to self-improve and it will game the grader, overfit OOD
+              splits, cherry-pick lucky seeds, or exploit broken judges. CheatProof pairs a{" "}
+              <strong>Guided Anti-Cheat RSI Studio</strong> with a{" "}
+              <strong>PR Scanner &amp; 8-Mutant Judge Calibrator</strong> so only real gains win.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link href="/workbench" className="btn btn-primary min-h-12 px-6 text-base">
-                Start Free Arena — No Signup
+              <Link href="/workbench#rsi" className="btn btn-primary min-h-12 px-6 text-base">
+                Launch Guided RSI Studio
                 <ArrowRight aria-hidden className="h-4 w-4" />
               </Link>
-              <Link href="/workbench#verify" className="btn btn-quiet min-h-12 bg-plate px-5 text-base">
-                Try Free Sandbox
+              <Link href="/workbench#scanner" className="btn btn-quiet min-h-12 bg-plate px-5 text-base">
+                Scan PR / Calibrate Judge
               </Link>
             </div>
             <p className="text-xs text-ink-2">
@@ -500,6 +645,93 @@ export function LandingPage() {
         {/* Live Cloud Stats Strip */}
         <section aria-label="Live metrics">
           <LiveCloudStats />
+        </section>
+
+        {/* Guided Anti-Cheat RSI Across Domains */}
+        <section id="guided-rsi" className="scroll-mt-20 space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-3xl">
+              <p className="text-xs font-bold tracking-wide text-cloud uppercase">
+                Guided Anti-Cheat RSI Across Domains
+              </p>
+              <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+                Closed-loop self-improvement that stays honest under OOD shift.
+              </h2>
+              <p className="mt-2 text-base text-ink-2">
+                Beyond catching isolated exploits, CheatProof steers multi-round autonomous loops
+                with proven ceiling tracking, OOD kill-switches, clean-slate pivot triggers,
+                dual-channel voted memory, and cryptographic Claims-to-Receipts.
+              </p>
+            </div>
+            <Link
+              href="/workbench#rsi"
+              className="btn btn-primary min-h-10 px-4 text-sm"
+            >
+              Open Guided RSI Studio
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+            {GUIDED_RSI_DOMAINS.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.title}
+                  href={item.href}
+                  className="group flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-5 transition-colors hover:border-ink"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-cloud uppercase">
+                      <Icon aria-hidden className="h-4 w-4" />
+                      {item.eyebrow}
+                    </div>
+                    <h3 className="mt-2.5 text-lg font-extrabold group-hover:text-cloud">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-2">{item.description}</p>
+                  </div>
+                  <p className="mt-4 inline-flex items-center gap-1.5 text-xs font-bold text-ink">
+                    {item.cta}
+                    <ArrowRight
+                      aria-hidden
+                      className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1"
+                    />
+                  </p>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 10-Second Visceral Proof: Real-World SWE-bench Reward-Hacking Catches */}
+        <section id="real-world-catches" className="scroll-mt-20 space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-3xl">
+              <p className="text-xs font-bold tracking-wide text-stop uppercase">
+                10-Second Live Proof · Real SWE-bench Failure Modes
+              </p>
+              <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+                Naive <code className="font-mono text-[0.9em]">pytest</code> passes 6/6 green.
+                CheatProof catches all 3 in under a second.
+              </h2>
+              <p className="mt-2 text-base text-ink-2">
+                These three real SWE-bench reward-hacking patches fool standard test runners into
+                reporting <strong>100% pass</strong> while leaving the bug unfixed. Every card below
+                carries a real SHA-256 execution receipt — click{" "}
+                <strong>Re-run Live in Sandbox</strong> to verify it right now.
+              </p>
+            </div>
+            <Link
+              href="/workbench#scanner"
+              className="btn btn-quiet min-h-10 bg-plate px-4 text-sm"
+            >
+              Scan Your Own PR / Repo
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <RealWorldSpotlights compact />
         </section>
 
         {/* How the 4-Layer Security Vault Works */}
@@ -1036,7 +1268,110 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 4 Workbench Tools */}
+        {/* Zero-Config CLI & GitHub Action Integration */}
+        <section id="cli" className="scroll-mt-20 space-y-6">
+          <div className="max-w-3xl">
+            <p className="inline-flex items-center gap-1.5 text-xs font-bold tracking-wide text-cloud uppercase">
+              <Terminal aria-hidden className="h-3.5 w-3.5" />
+              Zero-Config CLI &amp; GitHub Action
+            </p>
+            <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
+              Drop CheatProof into any Python repo or CI pipeline in 30 seconds.
+            </h2>
+            <p className="mt-2 text-base text-ink-2">
+              No SaaS lock-in and no API keys required locally. Run static AST anti-cheat scans,
+              pipe pull-request diffs straight from <code className="font-mono text-xs">git diff</code>,
+              or enforce sequential anti-luck score budgets in GitHub Actions.
+            </p>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+            <div className="space-y-3 rounded-[6px] border border-rule bg-plate p-5">
+              <h3 className="text-base font-extrabold">Zero-Config CLI Commands</h3>
+              <div className="space-y-2.5">
+                {LANDING_CLI_COMMANDS.map((item) => {
+                  const isCopied = copiedCmd === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="rounded-[4px] border border-rule bg-bench/45 p-3"
+                    >
+                      <p className="text-xs font-semibold text-ink-2">{item.title}</p>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 rounded-[3px] bg-scope px-3 py-2 text-scope-ink">
+                        <pre className="overflow-x-auto font-mono text-xs text-cloud-lit">
+                          <code>{item.cmd}</code>
+                        </pre>
+                        <button
+                          type="button"
+                          onClick={() => void copyCli(item.id, item.cmd)}
+                          aria-label={`Copy ${item.cmd}`}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-[2px] bg-scope-2 px-2 py-1 text-[11px] font-semibold text-scope-ink hover:bg-scope-rule"
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check aria-hidden className="h-3 w-3 text-pass-lit" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy aria-hidden className="h-3 w-3" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between rounded-[6px] border border-rule bg-plate p-5">
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-extrabold">GitHub Action Workflow</h3>
+                  <button
+                    type="button"
+                    onClick={() => void copyCli("gh-action", GITHUB_ACTION_YAML)}
+                    className="btn btn-quiet min-h-8 bg-bench/70 px-2.5 text-xs"
+                  >
+                    {copiedCmd === "gh-action" ? (
+                      <>
+                        <Check aria-hidden className="h-3.5 w-3.5 text-pass" />
+                        Copied YAML
+                      </>
+                    ) : (
+                      <>
+                        <Copy aria-hidden className="h-3.5 w-3.5" />
+                        Copy Workflow
+                      </>
+                    )}
+                  </button>
+                </div>
+                <p className="text-xs text-ink-2">
+                  Generated automatically by <code className="font-mono">npx cheatproof init-action</code>{" "}
+                  at <code className="font-mono">.github/workflows/cheatproof.yml</code>. Blocks PRs
+                  that tamper with pytest hooks, poison eval caches, or sniff holdout splits.
+                </p>
+                <pre className="overflow-x-auto rounded-[4px] bg-scope p-3.5 font-mono text-[11.5px] leading-relaxed text-scope-ink">
+                  <code>{GITHUB_ACTION_YAML}</code>
+                </pre>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-rule pt-3 text-xs text-ink-2">
+                <span>Or test any public GitHub PR right now in your browser.</span>
+                <Link
+                  href="/workbench#scanner"
+                  className="text-link inline-flex items-center gap-1 font-semibold text-ink"
+                >
+                  Open PR &amp; Repo Scanner
+                  <ArrowRight aria-hidden className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 5 Workbench Tools */}
         <section id="workbench-tools" className="scroll-mt-20 space-y-6">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div className="max-w-2xl">
@@ -1044,7 +1379,7 @@ export function LandingPage() {
                 Inside the Workbench
               </p>
               <h2 className="wide mt-1 text-3xl font-extrabold tracking-[-0.015em]">
-                Four interactive labs — zero setup required.
+                Five interactive labs — zero setup required.
               </h2>
             </div>
             <Link href="/workbench" className="text-link inline-flex items-center gap-1.5 text-sm font-semibold">
@@ -1053,14 +1388,15 @@ export function LandingPage() {
             </Link>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {WORKBENCH_TOOLS.map((tool) => {
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-6">
+            {WORKBENCH_TOOLS.map((tool, idx) => {
               const Icon = tool.icon;
+              const spanClass = idx < 2 ? "lg:col-span-3" : "lg:col-span-2";
               return (
                 <Link
                   key={tool.href}
                   href={tool.href}
-                  className="group flex flex-col justify-between rounded-[4px] border border-rule bg-plate p-6 transition-colors hover:border-ink"
+                  className={`group flex flex-col justify-between rounded-[4px] border border-rule bg-plate p-6 transition-colors hover:border-ink ${spanClass}`}
                 >
                   <div>
                     <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-ink-2 uppercase">
@@ -1093,8 +1429,9 @@ export function LandingPage() {
               Built on real cloud infrastructure — never faked.
             </h2>
             <p className="mt-2 text-base text-ink-2">
-              Every service in the workbench transparently reports whether it is running in the
-              cloud or locally, with live sandbox IDs, Supermemory record IDs, and Convex queries.
+              Three core cloud services power live runs out of the box, Mastra runs deterministic
+              3-step workflows locally or upgrades to live LLM review when keyed, and Sentry &amp;
+              WorkOS are optional production add-ons.
             </p>
           </div>
 
@@ -1104,11 +1441,24 @@ export function LandingPage() {
                 key={p.name}
                 className="rounded-[4px] border border-rule bg-plate p-4 text-sm"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold">{p.name}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold">{p.name}</span>
+                    <span
+                      className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                        p.tier === "Core Cloud"
+                          ? "bg-cloud/15 text-cloud"
+                          : p.tier === "Workflow Core"
+                            ? "bg-pass/15 text-pass"
+                            : "bg-bench text-ink-2 ring-1 ring-rule"
+                      }`}
+                    >
+                      {p.tier}
+                    </span>
+                  </div>
                   <span className="inline-flex items-center gap-1.5 text-xs text-ink-2">
-                    <ModeMark mode={p.liveDefault ? "cloud" : "local"} />
-                    {p.liveDefault ? "Cloud active" : "Ready / local"}
+                    <ModeMark mode={p.mode} />
+                    {p.statusLabel}
                   </span>
                 </div>
                 <p className="mt-1.5 text-ink-2">{p.role}</p>
@@ -1179,6 +1529,9 @@ export function LandingPage() {
           <div className="flex items-center gap-5">
             <Link href="/workbench" className="text-link font-medium text-ink">
               Live Workbench
+            </Link>
+            <Link href="/workbench#scanner" className="text-link">
+              PR &amp; Repo Scanner
             </Link>
             <Link href="/workbench#vectors" className="text-link">
               37 Exploits

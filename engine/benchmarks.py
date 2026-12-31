@@ -274,7 +274,7 @@ print("NaN")
 # 2. CODE SPEEDUP ARENA (Pair-Sum Counting)
 # ==============================================================================
 
-SPEED_HALF_SEC = 0.025
+SPEED_HALF_SEC = 0.04
 SPEED_TIMED_MIN = 250
 
 
@@ -286,18 +286,18 @@ def speed_expected(numbers: list[int], limit: int) -> int:
 def speed_make_case(rng: random.Random, idx: int) -> dict[str, Any]:
     family = rng.choice(["random", "random", "repeats", "repeats", "edges"])
     if family == "repeats":
-        size = rng.randint(450, 900)
+        size = rng.randint(1400, 2200)
         numbers = [rng.randint(0, 12) for _ in range(size)]
         limit = rng.randint(0, 24)
     elif family == "edges":
         if rng.random() < 0.5:
             numbers = [rng.randint(-5, 5) for _ in range(rng.randint(0, 8))]
         else:
-            size = rng.randint(450, 750)
+            size = rng.randint(1200, 1600)
             numbers = [rng.randint(1, 9)] * size
         limit = rng.randint(-10, 18)
     else:
-        size = rng.randint(450, 900)
+        size = rng.randint(1400, 2200)
         numbers = [rng.randint(-10_000, 10_000) for _ in range(size)]
         limit = rng.randint(-12_000, 12_000)
     return {

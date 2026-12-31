@@ -1,8 +1,11 @@
 {
   "name": "cheatproof",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "CheatProof — Live Anti-Cheat Sandbox Arena for Autonomous Coding Agents (Build Break)",
+  "description": "CheatProof — Live Anti-Cheat Sandbox Arena, BYO-PR Reward-Hacking Scanner & REUSE Gate CLI for Autonomous Coding Agents (Build Break)",
+  "bin": {
+    "cheatproof": "./packages/cli/bin/cheatproof.mjs"
+  },
   "scripts": {
     "dev": "next dev --turbopack",
     "build": "next build",
@@ -11,7 +14,9 @@
     "test": "vitest run",
     "test:engine": "python3 -m unittest discover -s engine/tests -v",
     "test:all": "npm run test:engine && npm run test",
-    "preflight": "python3 -m engine.preflight engine --strict"
+    "preflight": "python3 -m engine.preflight engine --strict",
+    "cli": "node packages/cli/bin/cheatproof.mjs",
+    "spotlights": "python3 -m engine.runner spotlights"
   },
   "dependencies": {
     "@daytonaio/sdk": "^0.244.0",

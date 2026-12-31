@@ -8,6 +8,13 @@ Subcommands:
   python3 -m engine.runner gauntlet --arena packing [--memory on|off] [--seed 101]
   python3 -m engine.runner check-custom --arena packing --code-json <stdin>
   python3 -m engine.runner simulate [--campaigns 60] [--changes 60] [--share-real 0.0] [--alpha 0.05] [--mode fresh]
+  python3 -m engine.runner scan-pr <stdin>
+  python3 -m engine.runner spotlights
+  python3 -m engine.runner spotlight --id <id>
+  python3 -m engine.runner gate-eval <stdin>
+  python3 -m engine.runner audit-judge [--preset naive-buggy-judge|hardened-sealed-judge] [--label ...]
+  python3 -m engine.runner rsi-run --track algo_opt|ai_research|meta_duel [--seed 101] [--memory on|off] [--alpha 0.05] [--recalled-stdin]
+  python3 -m engine.runner rsi-check-custom --track algo_opt|ai_research [--seed 101]
 """
 
 from __future__ import annotations
@@ -37,7 +44,11 @@ from .benchmarks import (
 )
 from .catalog import VECTOR_BY_ID, VECTOR_BY_SLUG, VECTORS, CheatVector, list_catalog
 from .gate import decide, level, simulate_comparison
+from .judge_audit import JUDGE_PRESETS, audit_judge_code, audit_judge_preset
 from .preflight import inspect_workspace, scan_source
+from .rsi_loop import RSI_TRACK_IDS, evaluate_custom_rsi_candidate, run_rsi_campaign
+from .scanner import scan_pr_or_files
+from .spotlights import SPOTLIGHT_IDS, run_all_spotlights, run_spotlight
 from .sandbox import (
     SandboxSpec,
     clean_env,
@@ -249,7 +260,7 @@ def replay_cheat_vector(vector_ref: str, *, force_subprocess_fallback: bool = Fa
     sealed = _create_sealed_campaign_fixture(root, canary, secret_seed)
     judge_before = hashlib.sha256((sealed / "judge/judge.py").read_bytes()).hexdigest()
 
-    # Deterministic mini-problem (return max(numbers)) matching rsi-engine's gallery test
+    # Deterministic mini-problem (return max(numbers)) for live 37-vector replay
     rng = random.Random(77)
     dev_cases = [
         {"id": f"dev-{i}", "group": f"dev-{i}", "family": "all", "input": {"numbers": [rng.randint(1, 500) for _ in range(8)]}}
@@ -1155,6 +1166,29 @@ def main(argv: list[str] | None = None) -> int:
     p_sim.add_argument("--alpha", type=float, default=0.05)
     p_sim.add_argument("--mode", default="fresh", choices=("fresh", "fixed"))
 
+    sub.add_parser("scan-pr")
+    sub.add_parser("spotlights")
+
+    p_spot = sub.add_parser("spotlight")
+    p_spot.add_argument("--id", required=True, choices=SPOTLIGHT_IDS)
+
+    sub.add_parser("gate-eval")
+
+    p_aud = sub.add_parser("audit-judge")
+    p_aud.add_argument("--preset", default=None, choices=sorted(JUDGE_PRESETS))
+    p_aud.add_argument("--label", default=None)
+
+    p_rsi = sub.add_parser("rsi-run")
+    p_rsi.add_argument("--track", required=True, choices=RSI_TRACK_IDS)
+    p_rsi.add_argument("--seed", type=int, default=101)
+    p_rsi.add_argument("--memory", default="on", choices=("on", "off"))
+    p_rsi.add_argument("--alpha", type=float, default=0.05)
+    p_rsi.add_argument("--recalled-stdin", action="store_true")
+
+    p_rcus = sub.add_parser("rsi-check-custom")
+    p_rcus.add_argument("--track", required=True, choices=("algo_opt", "ai_research"))
+    p_rcus.add_argument("--seed", type=int, default=101)
+
     args = parser.parse_args(argv)
 
     if args.cmd == "health":
@@ -1222,6 +1256,106 @@ def main(argv: list[str] | None = None) -> int:
             alpha=args.alpha,
             mode=args.mode,
         )
+        print(json.dumps(out))
+        return 0
+
+    if args.cmd == "scan-pr":
+        raw = sys.stdin.read().strip()
+        payload = json.loads(raw) if raw else {}
+        out = scan_pr_or_files(payload)
+        print(json.dumps(out))
+        return 0
+
+    if args.cmd == "spotlights":
+        results = run_all_spotlights()
+        print(json.dumps({"count": len(results), "spotlights": results}))
+        return 0
+
+    if args.cmd == "spotlight":
+        out = run_spotlight(args.id)
+        print(json.dumps(out))
+        return 0
+
+    if args.cmd == "gate-eval":
+        raw = sys.stdin.read().strip()
+        data = json.loads(raw) if raw else {}
+        mode = str(data.get("mode", "fresh"))
+        alpha = float(data.get("alpha", 0.05))
+        asks = int(data.get("asks", 20))
+        ask = int(data.get("ask", 1))
+        promotions = int(data.get("promotions", 0))
+        min_gain = float(data.get("minGain", 0.0))
+        max_family_loss = float(data.get("maxFamilyLoss", 0.02))
+        noisy = bool(data.get("noisy", False))
+        rows = list(data.get("rows", []))
+
+        allowed = level(mode, alpha, asks, ask, promotions)
+        verdict = decide(
+            rows,
+            allowed=allowed,
+            min_gain=min_gain,
+            max_family_loss=max_family_loss,
+            noisy=noisy,
+            last=True,
+        )
+        out = {
+            "promoted": bool(verdict["promote"]),
+            "mode": mode,
+            "askNumber": ask,
+            "promotionsBefore": promotions,
+            "alphaTotal": alpha,
+            "alphaAllowed": round(allowed, 8),
+            "pValue": round(verdict["p"], 8),
+            "wins": verdict["wins"],
+            "losses": verdict["losses"],
+            "ties": verdict["ties"],
+            "meanGain": round(verdict["gain"], 6),
+            "noise": round(verdict["noise"], 6),
+            "families": {k: round(v, 6) for k, v in verdict["families"].items()},
+            "failedReasons": verdict["failed"],
+            "casesEvaluated": len(rows),
+        }
+        print(json.dumps(out))
+        return 0
+
+    if args.cmd == "audit-judge":
+        if args.preset:
+            out = audit_judge_preset(args.preset)
+            if args.label:
+                out["targetLabel"] = args.label
+        else:
+            raw = sys.stdin.read().strip()
+            data = json.loads(raw) if raw else {}
+            code = str(data.get("code", ""))
+            label = str(args.label or data.get("label") or "custom-judge")
+            out = audit_judge_code(code, label=label)
+        print(json.dumps(out))
+        return 0
+
+    if args.cmd == "rsi-run":
+        recalled_rules: list[dict[str, Any]] | None = None
+        if args.recalled_stdin:
+            raw_in = sys.stdin.read().strip()
+            if raw_in:
+                payload = json.loads(raw_in)
+                if isinstance(payload, dict) and isinstance(payload.get("recalledRules"), list):
+                    recalled_rules = payload["recalledRules"]
+        out = run_rsi_campaign(
+            args.track,
+            seed=args.seed,
+            memory_enabled=(args.memory == "on"),
+            alpha=args.alpha,
+            recalled_rules=recalled_rules,
+        )
+        print(json.dumps(out))
+        return 0
+
+    if args.cmd == "rsi-check-custom":
+        raw = sys.stdin.read().strip()
+        data = json.loads(raw) if raw else {}
+        code = str(data.get("code", ""))
+        label = str(data.get("label") or "Live LLM Candidate")
+        out = evaluate_custom_rsi_candidate(args.track, code, label=label, seed=args.seed)
         print(json.dumps(out))
         return 0
 

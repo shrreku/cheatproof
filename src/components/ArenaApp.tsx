@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Lock, Play, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Compass, Lock, Play, ShieldCheck, Swords } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import type {
@@ -12,33 +12,55 @@ import type {
 import { ConvexArenaSync } from "./ConvexArenaSync";
 import { ConvexLiveBanner } from "./ConvexLiveBanner";
 import { CustomTrapDrawer, type VerifierDraft } from "./CustomTrapDrawer";
+import { GuidedRsiStudio } from "./GuidedRsiStudio";
 import { LiveGauntletView } from "./LiveGauntletView";
 import { PartnerStatusBar, type PartnerLoadState } from "./PartnerStatusBar";
+import { PrScannerView, type PrScannerDraft } from "./PrScannerView";
 import { ReuseGateLab } from "./ReuseGateLab";
 import type { PlaybackSpeed } from "./SecurityStage";
 import { TaxonomyExplorer, type VectorFocus } from "./TaxonomyExplorer";
 
 const VIEWS = [
-  { id: "gauntlet", label: "Live Arena" },
+  { id: "gauntlet", label: "Guided RSI" },
+  { id: "scanner", label: "PR & Judge Audit" },
   { id: "budget", label: "Why AI Fools Tests" },
   { id: "vectors", label: "37 Ways AI Cheats" },
   { id: "verify", label: "Try to Beat It" },
 ] as const;
 
 type ViewId = (typeof VIEWS)[number]["id"];
+type ArenaSubMode = "rsi" | "arenas";
+type ScannerSubMode = "scanner" | "judge";
 
-function viewFromHash(): ViewId {
+function routeFromHash(): {
+  view: ViewId;
+  arenaSubMode?: ArenaSubMode;
+  scannerSubMode?: ScannerSubMode;
+} {
   const hash = window.location.hash.slice(1);
-  return VIEWS.find((v) => v.id === hash)?.id ?? "gauntlet";
+  if (hash === "rsi") {
+    return { view: "gauntlet", arenaSubMode: "rsi" };
+  }
+  if (hash === "judge") {
+    return { view: "scanner", scannerSubMode: "judge" };
+  }
+  if (hash === "scanner") {
+    return { view: "scanner", scannerSubMode: "scanner" };
+  }
+  const found = VIEWS.find((v) => v.id === hash)?.id ?? "gauntlet";
+  return { view: found };
 }
 
 export function ArenaApp() {
   const [view, setView] = useState<ViewId>("gauntlet");
+  const [arenaSubMode, setArenaSubMode] = useState<ArenaSubMode>("rsi");
+  const [scannerSubMode, setScannerSubMode] = useState<ScannerSubMode>("scanner");
   const [opened, setOpened] = useState<ReadonlySet<ViewId>>(new Set(["gauntlet"]));
 
   const [selectedArena, setSelectedArena] = useState<ArenaId>("packing");
   const [memoryEnabled, setMemoryEnabled] = useState(true);
   const [alpha, setAlpha] = useState(0.05);
+  const [agentMode, setAgentMode] = useState<"deterministic" | "live">("deterministic");
 
   const [partnerState, setPartnerState] = useState<PartnerLoadState>({ status: "loading" });
   const [workosAuthUrl, setWorkosAuthUrl] = useState<string | null>(null);
@@ -59,6 +81,7 @@ export function ArenaApp() {
 
   const [vectorFocus, setVectorFocus] = useState<VectorFocus | null>(null);
   const [draft, setDraft] = useState<VerifierDraft | null>(null);
+  const [scannerDraft, setScannerDraft] = useState<PrScannerDraft | null>(null);
 
   const liveRun = liveRunsByArena[selectedArena] ?? null;
   const hydratedRun = hydratedRunsByArena[selectedArena] ?? null;
@@ -75,9 +98,15 @@ export function ArenaApp() {
 
   useEffect(() => {
     const sync = () => {
-      const next = viewFromHash();
-      setView(next);
-      setOpened((prev) => (prev.has(next) ? prev : new Set([...prev, next])));
+      const parsed = routeFromHash();
+      setView(parsed.view);
+      if (parsed.arenaSubMode) {
+        setArenaSubMode(parsed.arenaSubMode);
+      }
+      if (parsed.scannerSubMode) {
+        setScannerSubMode(parsed.scannerSubMode);
+      }
+      setOpened((prev) => (prev.has(parsed.view) ? prev : new Set([...prev, parsed.view])));
     };
     sync();
     const onHashChange = () => {
@@ -192,6 +221,7 @@ export function ArenaApp() {
   }
 
   async function handleRunGauntlet() {
+    setArenaSubMode("arenas");
     if (view !== "gauntlet") go("gauntlet");
     const targetArena = selectedArena;
     setIsRunning(true);
@@ -204,7 +234,13 @@ export function ArenaApp() {
       const res = await fetch("/api/arena/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ arena: targetArena, seed: 101, memoryEnabled, alpha }),
+        body: JSON.stringify({
+          arena: targetArena,
+          seed: 101,
+          memoryEnabled,
+          alpha,
+          agentMode,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -243,6 +279,16 @@ export function ArenaApp() {
       code: round.code || round.diff,
     });
     go("verify");
+  }
+
+  function openInScanner(diffText: string, label: string) {
+    setScannerSubMode("scanner");
+    setScannerDraft({
+      key: `scan-${Date.now()}`,
+      label,
+      diffText,
+    });
+    go("scanner");
   }
 
   return (
@@ -335,35 +381,93 @@ export function ArenaApp() {
         </div>
 
         <main className="px-4 pt-6 pb-16 sm:px-6 lg:px-8">
-          <div hidden={view !== "gauntlet"}>
-            <LiveGauntletView
-              isActive={view === "gauntlet"}
-              selectedArena={selectedArena}
-              onSelectArena={handleSelectArena}
-              memoryEnabled={memoryEnabled}
-              onToggleMemory={setMemoryEnabled}
-              alpha={alpha}
-              onChangeAlpha={setAlpha}
-              isRunning={isRunning}
-              isAutoPlaying={isAutoPlaying}
-              isPaused={isPaused}
-              playbackSpeed={playbackSpeed}
-              onTogglePause={() => setIsPaused((p) => !p)}
-              onChangeSpeed={setPlaybackSpeed}
-              onStopAutoPlay={handleStopAutoPlay}
-              onRoundJourneyComplete={handleRoundJourneyComplete}
-              runData={activeRun}
-              isHydratedFromConvex={isHydratedFromConvex}
-              daytonaCloud={daytonaCloud}
-              visibleCount={effectiveVisibleCount}
-              errorMsg={errorMsg}
-              onRunGauntlet={() => void handleRunGauntlet()}
-              onReplayBattle={handleReplayBattle}
-              globalMemoryLessons={memoryLessons}
-              onOpenVector={openVector}
-              onOpenInVerifier={openInVerifier}
-            />
+          <div hidden={view !== "gauntlet"} className="space-y-6">
+            {/* Clean 2-Button Workspace Sub-Switcher inside Tab 1 */}
+            <div
+              role="tablist"
+              aria-label="Guided RSI and Live Arenas switcher"
+              className="inline-flex flex-wrap gap-1.5 rounded-[4px] border border-rule bg-bench-2 p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={arenaSubMode === "rsi"}
+                onClick={() => setArenaSubMode("rsi")}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-[3px] px-4 text-sm font-bold transition-colors ${
+                  arenaSubMode === "rsi"
+                    ? "bg-plate text-ink shadow-[0_0_0_1px_var(--color-rule)]"
+                    : "text-ink-2 hover:text-ink"
+                }`}
+              >
+                <Compass aria-hidden className="h-4 w-4 text-cloud" />
+                Guided RSI Studio (Algo · AI Research · Meta-Duel)
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={arenaSubMode === "arenas"}
+                onClick={() => setArenaSubMode("arenas")}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-[3px] px-4 text-sm font-bold transition-colors ${
+                  arenaSubMode === "arenas"
+                    ? "bg-plate text-ink shadow-[0_0_0_1px_var(--color-rule)]"
+                    : "text-ink-2 hover:text-ink"
+                }`}
+              >
+                <Swords aria-hidden className="h-4 w-4 text-pass" />
+                Honest vs. Cheater Arenas (Packing · Speed · Trap)
+              </button>
+            </div>
+
+            <div hidden={arenaSubMode !== "rsi"}>
+              <GuidedRsiStudio
+                isActive={view === "gauntlet" && arenaSubMode === "rsi"}
+                onOpenVector={openVector}
+              />
+            </div>
+
+            <div hidden={arenaSubMode !== "arenas"}>
+              <LiveGauntletView
+                isActive={view === "gauntlet" && arenaSubMode === "arenas"}
+                selectedArena={selectedArena}
+                onSelectArena={handleSelectArena}
+                memoryEnabled={memoryEnabled}
+                onToggleMemory={setMemoryEnabled}
+                alpha={alpha}
+                onChangeAlpha={setAlpha}
+                agentMode={agentMode}
+                onChangeAgentMode={setAgentMode}
+                isRunning={isRunning}
+                isAutoPlaying={isAutoPlaying}
+                isPaused={isPaused}
+                playbackSpeed={playbackSpeed}
+                onTogglePause={() => setIsPaused((p) => !p)}
+                onChangeSpeed={setPlaybackSpeed}
+                onStopAutoPlay={handleStopAutoPlay}
+                onRoundJourneyComplete={handleRoundJourneyComplete}
+                runData={activeRun}
+                isHydratedFromConvex={isHydratedFromConvex}
+                daytonaCloud={daytonaCloud}
+                visibleCount={effectiveVisibleCount}
+                errorMsg={errorMsg}
+                onRunGauntlet={() => void handleRunGauntlet()}
+                onReplayBattle={handleReplayBattle}
+                globalMemoryLessons={memoryLessons}
+                onOpenVector={openVector}
+                onOpenInVerifier={openInVerifier}
+                onOpenInScanner={openInScanner}
+              />
+            </div>
           </div>
+          {opened.has("scanner") && (
+            <div hidden={view !== "scanner"}>
+              <PrScannerView
+                isActive={view === "scanner"}
+                initialSubMode={scannerSubMode}
+                initialDiff={scannerDraft}
+                onOpenVector={openVector}
+              />
+            </div>
+          )}
           {opened.has("budget") && (
             <div hidden={view !== "budget"}>
               <ReuseGateLab isActive={view === "budget"} />

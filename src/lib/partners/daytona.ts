@@ -13,13 +13,17 @@ export interface DaytonaExecResult {
   receipt: ExecutionModeReceipt;
 }
 
-const ENGINE_MODULES = [
+export const ENGINE_MODULES = [
   "__init__.py",
   "sandbox.py",
   "gate.py",
   "preflight.py",
   "catalog.py",
   "benchmarks.py",
+  "scanner.py",
+  "spotlights.py",
+  "judge_audit.py",
+  "rsi_loop.py",
   "runner.py",
 ] as const;
 
@@ -52,12 +56,20 @@ function buildDaytonaClient(apiKey: string): Daytona {
 }
 
 function loadEngineBundle(): { files: Record<string, string>; hash: string } {
-  if (cachedEngineBundle) return cachedEngineBundle;
+  if (
+    cachedEngineBundle &&
+    Object.keys(cachedEngineBundle.files).length === ENGINE_MODULES.length
+  ) {
+    return cachedEngineBundle;
+  }
   const engineDir = path.join(/*turbopackIgnore: true*/ process.cwd(), "engine");
   const files: Record<string, string> = {};
   const hasher = crypto.createHash("sha256");
   for (const name of ENGINE_MODULES) {
     const filePath = path.join(/*turbopackIgnore: true*/ engineDir, name);
+    if (!fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
+      continue;
+    }
     const content = fs.readFileSync(/*turbopackIgnore: true*/ filePath, "utf-8");
     files[name] = content;
     hasher.update(name).update("\0").update(content).update("\0");
@@ -122,17 +134,34 @@ function stampDaytonaCloudMode<T>(
     obj.rounds = obj.rounds.map((r) => {
       if (r && typeof r === "object") {
         const rec = r as Record<string, unknown>;
-        return {
-          ...rec,
-          executionMode: buildAccurateDaytonaReceipt(
-            rec.executionMode as Partial<ExecutionModeReceipt> | undefined,
-            sandboxId,
-            { warmSandbox, executionScope: "full-engine" }
-          ),
-        };
+        if ("executionMode" in rec) {
+          return {
+            ...rec,
+            executionMode: buildAccurateDaytonaReceipt(
+              rec.executionMode as Partial<ExecutionModeReceipt> | undefined,
+              sandboxId,
+              { warmSandbox, executionScope: "full-engine" }
+            ),
+          };
+        }
       }
       return r;
     });
+  }
+  if (obj.cheatproof && typeof obj.cheatproof === "object") {
+    const cp = obj.cheatproof as Record<string, unknown>;
+    if ("executionMode" in cp) {
+      cp.executionMode = buildAccurateDaytonaReceipt(
+        cp.executionMode as Partial<ExecutionModeReceipt> | undefined,
+        sandboxId,
+        { warmSandbox, executionScope: "full-engine" }
+      );
+    }
+  }
+  if (Array.isArray(obj.spotlights)) {
+    obj.spotlights = obj.spotlights.map((s) =>
+      stampDaytonaCloudMode(s, sandboxId, warmSandbox)
+    );
   }
   return payload;
 }

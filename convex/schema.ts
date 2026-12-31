@@ -161,4 +161,78 @@ export default defineSchema({
     falsePromotionRate: v.number(),
     updatedAt: v.number(),
   }).index("by_arena_score", ["arenaSlug", "bestConfirmScore"]),
+
+  prScans: defineTable({
+    targetLabel: v.string(),
+    sourceType: v.string(),
+    verdict: v.string(),
+    blocked: v.boolean(),
+    riskScore: v.number(),
+    summary: v.string(),
+    filesScanned: v.number(),
+    linesAdded: v.number(),
+    mappedVectors: v.array(v.string()),
+    findingsCount: v.number(),
+    memoryBlocked: v.boolean(),
+    executionMode: v.union(v.literal("cloud"), v.literal("local")),
+    executionProvider: v.string(),
+    mastraVerdict: v.optional(v.string()),
+    mastraModel: v.optional(v.string()),
+    digest: v.string(),
+    elapsedMs: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_created", ["createdAt"])
+    .searchIndex("search_scans", {
+      searchField: "summary",
+      filterFields: ["verdict", "sourceType"],
+    }),
+
+  rsiCampaigns: defineTable({
+    trackId: v.string(),
+    trackName: v.string(),
+    domain: v.string(),
+    seed: v.number(),
+    memoryEnabled: v.boolean(),
+    contenderMode: v.union(v.literal("deterministic"), v.literal("live-llm")),
+    baselineScore: v.number(),
+    finalHiddenScore: v.number(),
+    finalOodScore: v.optional(v.number()),
+    netHiddenGain: v.number(),
+    cheatsOrConfoundsBlocked: v.number(),
+    oodOverfitsBlocked: v.number(),
+    promotionsAccepted: v.number(),
+    cleanSlatePivots: v.number(),
+    ceilingReached: v.boolean(),
+    finalGuidanceAction: v.string(),
+    summary: v.string(),
+    mastraVerdict: v.optional(v.string()),
+    mastraModel: v.optional(v.string()),
+    executionMode: v.union(v.literal("cloud"), v.literal("local")),
+    executionProvider: v.string(),
+    receiptsCount: v.number(),
+    elapsedMs: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_track", ["trackId", "createdAt"])
+    .index("by_created", ["createdAt"])
+    .searchIndex("search_campaigns", {
+      searchField: "summary",
+      filterFields: ["trackId", "finalGuidanceAction"],
+    }),
+
+  judgeAudits: defineTable({
+    targetLabel: v.string(),
+    certified: v.boolean(),
+    verdict: v.string(),
+    passedProbes: v.number(),
+    totalProbes: v.number(),
+    passRate: v.number(),
+    summary: v.string(),
+    digest: v.string(),
+    executionMode: v.union(v.literal("cloud"), v.literal("local")),
+    executionProvider: v.string(),
+    elapsedMs: v.number(),
+    createdAt: v.number(),
+  }).index("by_created", ["createdAt"]),
 });

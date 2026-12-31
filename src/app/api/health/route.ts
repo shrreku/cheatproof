@@ -7,12 +7,15 @@ import {
   isSupermemoryConfigured,
   recallCheatLessons,
 } from "@/lib/partners/supermemory";
-import { getWorkOSStatus } from "@/lib/partners/workos";
+import {
+  getWorkOSStatus,
+  readWorkOSActorFromRequest,
+} from "@/lib/partners/workos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     let engineHealth: {
       ok: boolean;
@@ -65,7 +68,8 @@ export async function GET() {
     }
 
     const partners = inspectPartnerStatuses(engineHealth.isolationBackend);
-    const workos = getWorkOSStatus();
+    const actor = readWorkOSActorFromRequest(req);
+    const workos = getWorkOSStatus(actor);
     const memoryLessons = isSupermemoryConfigured()
       ? (await recallCheatLessons("CheatProof Regression Control")).lessons
       : getLocalMemoryLessons();

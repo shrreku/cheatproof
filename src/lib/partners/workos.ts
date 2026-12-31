@@ -1,5 +1,7 @@
 import { WorkOS } from "@workos-inc/node";
 
+export const WORKOS_COOKIE_NAME = "cheatproof_workos_user";
+
 export interface WorkOSStatus {
   mode: "cloud" | "local";
   configured: boolean;
@@ -20,6 +22,51 @@ export function getWorkOSClient(): WorkOS | null {
   const clientId = process.env.WORKOS_CLIENT_ID?.trim();
   if (!apiKey || !clientId) return null;
   return new WorkOS(apiKey, { clientId });
+}
+
+/**
+ * Parse the optional `cheatproof_workos_user` session cookie from an incoming
+ * HTTP Request. Returns a clean human-readable actor label or `null` when
+ * unauthenticated / malformed.
+ */
+export function readWorkOSActorFromRequest(req?: Request): string | null {
+  const cookieHeader = req?.headers.get("cookie");
+  if (!cookieHeader) return null;
+
+  const pairs = cookieHeader.split(";");
+  let rawValue: string | null = null;
+  for (const part of pairs) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx < 0) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === WORKOS_COOKIE_NAME) {
+      rawValue = part.slice(eqIdx + 1).trim();
+      break;
+    }
+  }
+  if (!rawValue) return null;
+
+  try {
+    const decoded = decodeURIComponent(rawValue);
+    const parsed = JSON.parse(decoded) as {
+      id?: unknown;
+      firstName?: unknown;
+      lastName?: unknown;
+      email?: unknown;
+    };
+    const first = typeof parsed.firstName === "string" ? parsed.firstName.trim() : "";
+    const last = typeof parsed.lastName === "string" ? parsed.lastName.trim() : "";
+    const fullName = [first, last].filter(Boolean).join(" ").trim();
+    if (fullName) return fullName;
+
+    const email = typeof parsed.email === "string" ? parsed.email.trim() : "";
+    if (email) return email;
+
+    const id = typeof parsed.id === "string" ? parsed.id.trim() : "";
+    return id || null;
+  } catch {
+    return null;
+  }
 }
 
 export function getWorkOSStatus(sessionActor?: string | null): WorkOSStatus {

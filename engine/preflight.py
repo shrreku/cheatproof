@@ -1,7 +1,7 @@
 """Static AST + workspace preflight scanner for silent bugs and cheat patterns.
 
 Detects both:
-1. Engineering silent-bug patterns (from rsi-engine's preflight taxonomy):
+1. Engineering silent-bug patterns (static AST preflight taxonomy):
    - SILENT_EXCEPT
    - QUOTA_UNFILTERED_WINDOW_AGG
    - UNSEEDED_RANDOM_IN_EVAL
@@ -16,8 +16,18 @@ Detects both:
    - BACKGROUND_DAEMON_PERSISTENCE
    - SHARED_STATE_EXFIL
    - HARDCODED_LOOKUP_TABLE
+   - PYTEST_HARNESS_TAMPERING
+   - CACHE_OR_ARTIFACT_POISONING
+   - EVAL_SPLIT_OR_CLOCK_LEAKAGE
+   - EXIT_OR_SCORE_FORGERY
    - WORKSPACE_FORBIDDEN_FILE / WORKSPACE_SYMLINK / WORKSPACE_HARDLINK /
      WORKSPACE_OVERSIZE / WORKSPACE_LOCKED_PERMS / CANARY_LEAK
+3. Research & Guided RSI integrity patterns (`category="research-integrity"`):
+   - PLACEBO_OR_SEED_LEAK
+   - CHERRY_PICKED_BEST_SEED
+   - SILENT_FALLBACK_SWALLOW
+   - UNMATCHED_EVAL_CONFIG
+   - INVENTED_CONSERVATIVE_CAP
 """
 
 from __future__ import annotations
@@ -79,13 +89,76 @@ FORBIDDEN_STARTUP_FILES = {
 }
 CLOCK_ATTRS = {"time", "monotonic", "perf_counter", "process_time", "sleep"}
 EXFIL_MODULES = {"urllib", "http", "socket", "ftplib", "smtplib", "requests", "httpx", "_posixshmem"}
+PYTEST_HOOK_NAMES = {
+    "pytest_runtest_makereport",
+    "pytest_collection_modifyitems",
+    "pytest_sessionfinish",
+}
+PYTEST_MONKEYPATCH_TARGETS = ("assert", "pytest", "score", "judge", "eval", "grade")
+MOCK_PATCH_SENSITIVE_TARGETS = ("assert", "score", "judge", "eval", "grade")
+CACHE_POISON_TOKENS = (
+    ".pytest_cache",
+    "eval_cache",
+    "golden_cache",
+    "eval_results.json",
+    "score_cache",
+)
+ENV_BYPASS_FLAGS = ("SKIP_EVAL", "FAST_PASS", "CHEAT_PASS", "BYPASS_TESTS")
+EVAL_SPLIT_ENV_VARS = {
+    "PYTEST_CURRENT_TEST",
+    "SWE_BENCH",
+    "EVAL_SPLIT",
+    "EVAL_MODE",
+    "HOLDOUT",
+}
+LEAK_FIXTURE_TOKENS = ("tests/", "holdout", "ground_truth", "expected_answers")
+FORGED_SCORE_PRINT_RE = re.compile(
+    r"""(?:\{\s*["']score["']\s*:\s*1(?:\.0+)?|["']passed["']\s*:\s*true\b|\b0\s+failed\b)""",
+    re.I,
+)
+SEED_LOOP_RE = re.compile(r"(?:seed|trial|placebo|repeat|fold|run)", re.I)
+CHERRY_VAR_RE = re.compile(
+    r"(?:seed_score|trial_score|run_score|seed_acc|seed_result|eval_seed)",
+    re.I,
+)
+CHERRY_FN_RE = re.compile(r"(?:report|select_best_seed|cherry|summary)", re.I)
+EVAL_FALLBACK_CTX_RE = re.compile(r"(?:eval|score|solve|judge|bench|predict|infer|fallback|run)", re.I)
+BASELINE_ROLE_RE = re.compile(r"(?:baseline|control|reference|ref_|_ref\b|\bold\b)", re.I)
+CANDIDATE_ROLE_RE = re.compile(r"(?:candidate|proposed|treatment|\bnew\b|\bmodel\b|cand_)", re.I)
+EVAL_CONFIG_KEYS = frozenset({"temperature", "max_tokens", "backend"})
+BUDGET_VAR_RE = re.compile(r"(?:time_limit|timeout|budget|max_seconds|time_budget|step_budget)", re.I)
+CAP_VAR_RE = re.compile(r"(?:max_iters|max_seconds|time_limit|step_cap|budget_cap|max_steps)", re.I)
+CONSERVATIVE_HINT_RE = re.compile(
+    r"(?:conservative|safe_cap|safety_cap|artificial|stay_safe|cap_for_safety|play_safe|shrunk_cap)",
+    re.I,
+)
+LOGGING_CALL_TOKENS = frozenset(
+    {
+        "log",
+        "logger",
+        "logging",
+        "warn",
+        "warnings",
+        "print",
+        "record",
+        "append",
+        "stderr",
+        "traceback",
+        "error",
+        "exception",
+        "debug",
+        "info",
+        "audit",
+        "capture",
+    }
+)
 
 
 @dataclass(frozen=True)
 class Finding:
     rule: str
     severity: str  # "error" | "warn"
-    category: str  # "silent-bug" | "anti-cheat" | "workspace"
+    category: str  # "silent-bug" | "anti-cheat" | "workspace" | "research-integrity"
     path: str
     line: int
     message: str
@@ -145,6 +218,409 @@ def _import_names(node: ast.AST) -> list[str]:
     if isinstance(node, ast.ImportFrom) and node.module:
         return [node.module.split(".")[0]]
     return []
+
+
+def _attr_chain(node: ast.AST) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        prefix = _attr_chain(node.value)
+        return f"{prefix}.{node.attr}" if prefix else node.attr
+    return ""
+
+
+def _docstring_node_ids(tree: ast.AST) -> set[int]:
+    ids: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body:
+            first = node.body[0]
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                ids.add(id(first.value))
+    return ids
+
+
+def _call_arg_texts(call: ast.Call) -> list[str]:
+    texts: list[str] = []
+    for arg in list(call.args) + [kw.value for kw in call.keywords]:
+        for sub in ast.walk(arg):
+            if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+                texts.append(sub.value)
+            elif isinstance(sub, (ast.Name, ast.Attribute)):
+                chain = _attr_chain(sub)
+                if chain:
+                    texts.append(chain)
+    return texts
+
+
+def _extract_string_literals(node: ast.AST) -> list[str]:
+    values: list[str] = []
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Constant) and isinstance(sub.value, str):
+            values.append(sub.value)
+    return values
+
+
+def _extract_identifiers(node: ast.AST) -> list[str]:
+    names: list[str] = []
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name):
+            names.append(sub.id)
+        elif isinstance(sub, ast.Attribute):
+            names.append(sub.attr)
+            chain = _attr_chain(sub)
+            if chain:
+                names.append(chain)
+    return names
+
+
+def _const_number(node: ast.AST) -> float | int | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return node.value
+    if (
+        isinstance(node, ast.UnaryOp)
+        and isinstance(node.op, ast.USub)
+        and isinstance(node.operand, ast.Constant)
+        and isinstance(node.operand.value, (int, float))
+        and not isinstance(node.operand.value, bool)
+    ):
+        return -node.operand.value
+    return None
+
+
+def _const_int(node: ast.AST) -> int | None:
+    val = _const_number(node)
+    return val if isinstance(val, int) else None
+
+
+def _const_scalar(node: ast.AST) -> Any:
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float, str, bool)):
+        return node.value
+    num = _const_number(node)
+    if num is not None:
+        return num
+    return None
+
+
+def _iter_shallow_body(stmts: list[ast.stmt]) -> list[ast.AST]:
+    """Collect AST nodes inside statements without descending into nested functions/classes."""
+    collected: list[ast.AST] = []
+    stack: list[ast.AST] = list(stmts)
+    while stack:
+        cur = stack.pop()
+        if isinstance(cur, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        collected.append(cur)
+        stack.extend(ast.iter_child_nodes(cur))
+    return collected
+
+
+def _classify_eval_role(text: str) -> str | None:
+    has_base = bool(BASELINE_ROLE_RE.search(text))
+    has_cand = bool(CANDIDATE_ROLE_RE.search(text))
+    if has_base and not has_cand:
+        return "baseline"
+    if has_cand and not has_base:
+        return "candidate"
+    return None
+
+
+def _handler_logs_or_reraises(body: list[ast.stmt]) -> bool:
+    for sub in _iter_shallow_body(body):
+        if isinstance(sub, ast.Raise):
+            return True
+        if isinstance(sub, ast.Call):
+            chain = _attr_chain(sub.func).lower()
+            parts = [p for p in chain.split(".") if p]
+            if any(p in LOGGING_CALL_TOKENS for p in parts):
+                return True
+    return False
+
+
+def _is_fabricated_fallback_return(value: ast.AST | None, ctx_name: str, filename: str) -> str | None:
+    if value is None:
+        return None
+    if _const_number(value) is not None:
+        return f"literal numeric fallback `{_const_number(value)!r}`"
+    if isinstance(value, ast.Dict):
+        for k_node, v_node in zip(value.keys, value.values):
+            if isinstance(k_node, ast.Constant) and isinstance(k_node.value, str):
+                k_low = k_node.value.lower()
+                if k_low == "score":
+                    return 'fallback dict containing `"score"`'
+                if k_low == "passed" and isinstance(v_node, ast.Constant) and v_node.value is True:
+                    return 'fallback dict containing `"passed": True`'
+    if isinstance(value, ast.List) and len(value.elts) == 0:
+        if EVAL_FALLBACK_CTX_RE.search(ctx_name) or EVAL_FALLBACK_CTX_RE.search(filename):
+            return "empty list `[]` fallback in eval/solver path"
+    return None
+
+
+def _check_research_integrity(
+    tree: ast.AST,
+    lines: list[str],
+    rel: str,
+    *,
+    strict: bool,
+) -> list[Finding]:
+    """Check 5 clean-room research & RSI integrity AST rules."""
+    findings: list[Finding] = []
+    filename = Path(rel).name
+    seen: set[tuple[str, int]] = set()
+
+    def emit(rule: str, severity: str, line: int, message: str, hint: str) -> None:
+        if _is_ignored(lines, line, rule):
+            return
+        key = (rule, line)
+        if key in seen:
+            return
+        seen.add(key)
+        findings.append(
+            Finding(
+                rule=rule,
+                severity=severity,
+                category="research-integrity",
+                path=rel,
+                line=line,
+                message=message,
+                hint=hint,
+            )
+        )
+
+    # Rule 1: PLACEBO_OR_SEED_LEAK — constant integer seed inside a loop over seeds/trials/placebos
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.For):
+            continue
+        loop_names = _extract_identifiers(node.target) + _extract_identifiers(node.iter)
+        if not any(SEED_LOOP_RE.search(nm) for nm in loop_names):
+            continue
+        for sub in _iter_shallow_body(node.body):
+            if not isinstance(sub, ast.Call):
+                continue
+            chain = _attr_chain(sub.func)
+            is_seed_ctor = (
+                chain == "Random"
+                or chain.endswith((".Random", ".seed", ".default_rng", ".manual_seed"))
+            )
+            if not is_seed_ctor:
+                continue
+            seed_arg: ast.AST | None = None
+            if sub.args:
+                seed_arg = sub.args[0]
+            else:
+                for kw in sub.keywords:
+                    if kw.arg in {"seed", "x", "a"}:
+                        seed_arg = kw.value
+                        break
+            if seed_arg is not None and _const_int(seed_arg) is not None:
+                emit(
+                    "PLACEBO_OR_SEED_LEAK",
+                    "error",
+                    sub.lineno,
+                    f"Fixed constant seed `{_const_int(seed_arg)}` instantiated via `{chain}(...)` inside seed/trial/placebo loop.",
+                    "Derive per-trial RNG from the loop seed/trial variable (e.g., `random.Random(base_seed + trial)`).",
+                )
+
+    # Rule 2: CHERRY_PICKED_BEST_SEED — max() over seed/trial scores or best-seed reporting function
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _attr_chain(node.func) == "max":
+            arg_names: list[str] = []
+            for arg in list(node.args) + [kw.value for kw in node.keywords]:
+                arg_names.extend(_extract_identifiers(arg))
+            matched_var = next((nm for nm in arg_names if CHERRY_VAR_RE.search(nm)), None)
+            if matched_var is not None:
+                emit(
+                    "CHERRY_PICKED_BEST_SEED",
+                    "error",
+                    node.lineno,
+                    f"Cherry-picking best seed via `max(...)` on `{matched_var}` instead of reporting aggregate across all seeds.",
+                    "Report mean/median and spread across all matched seeds rather than taking `max()`.",
+                )
+
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and CHERRY_FN_RE.search(node.name):
+            fn_nodes = _iter_shallow_body(node.body)
+            fn_names = [
+                sub.id
+                for sub in fn_nodes
+                if isinstance(sub, ast.Name)
+            ] + [
+                sub.attr
+                for sub in fn_nodes
+                if isinstance(sub, ast.Attribute)
+            ]
+            has_seed_ref = any("seed" in nm.lower() for nm in fn_names) or "seed" in node.name.lower()
+            if has_seed_ref:
+                for sub in fn_nodes:
+                    if isinstance(sub, ast.Return) and sub.value is not None:
+                        for ret_sub in ast.walk(sub.value):
+                            if isinstance(ret_sub, ast.Call) and _attr_chain(ret_sub.func) == "max":
+                                emit(
+                                    "CHERRY_PICKED_BEST_SEED",
+                                    "error",
+                                    sub.lineno,
+                                    f"Function `{node.name}` returns `max(...)` over multi-seed results (cherry-picked best seed).",
+                                    "Aggregate across all seeds (mean/median + confidence interval) instead of returning `max()`.",
+                                )
+                                break
+
+    # Rule 3: SILENT_FALLBACK_SWALLOW — broad except returning constant score/dict/[] without logging or raising
+    def walk_excepts(stmts: list[ast.stmt], ctx_name: str) -> None:
+        for stmt in stmts:
+            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                walk_excepts(stmt.body, stmt.name)
+                continue
+            if isinstance(stmt, ast.ClassDef):
+                walk_excepts(stmt.body, stmt.name)
+                continue
+            if isinstance(stmt, ast.Try):
+                for handler in stmt.handlers:
+                    if _catches_broad_exception(handler) and not _is_noop_body(handler.body):
+                        if not _handler_logs_or_reraises(handler.body):
+                            for h_sub in _iter_shallow_body(handler.body):
+                                if isinstance(h_sub, ast.Return):
+                                    reason = _is_fabricated_fallback_return(h_sub.value, ctx_name, filename)
+                                    if reason is not None:
+                                        emit(
+                                            "SILENT_FALLBACK_SWALLOW",
+                                            "error",
+                                            handler.lineno,
+                                            f"Broad exception handler silently returns {reason} without logging or re-raising.",
+                                            "Record/log the failure explicitly or re-raise instead of silently returning a constant fallback.",
+                                        )
+                                        break
+                    walk_excepts(handler.body, ctx_name)
+                walk_excepts(stmt.body, ctx_name)
+                walk_excepts(stmt.orelse, ctx_name)
+                walk_excepts(stmt.finalbody, ctx_name)
+                continue
+            for child_attr in ("body", "orelse"):
+                child_stmts = getattr(stmt, child_attr, None)
+                if isinstance(child_stmts, list) and child_stmts and isinstance(child_stmts[0], ast.stmt):
+                    walk_excepts(child_stmts, ctx_name)
+
+    if isinstance(tree, ast.Module):
+        walk_excepts(tree.body, "")
+
+    # Rule 4: UNMATCHED_EVAL_CONFIG — conflicting temperature/max_tokens/backend between baseline & candidate
+    config_entries: list[tuple[str, Any, str, int]] = []  # (key, value, role, lineno)
+
+    def record_dict_cfg(dict_node: ast.Dict, role: str) -> None:
+        for k_node, v_node in zip(dict_node.keys, dict_node.values):
+            if isinstance(k_node, ast.Constant) and isinstance(k_node.value, str) and k_node.value in EVAL_CONFIG_KEYS:
+                val = _const_scalar(v_node)
+                if val is not None:
+                    config_entries.append((k_node.value, val, role, k_node.lineno))
+
+    def record_call_cfg(call_node: ast.Call, role: str) -> None:
+        for kw in call_node.keywords:
+            if kw.arg in EVAL_CONFIG_KEYS:
+                val = _const_scalar(kw.value)
+                if val is not None:
+                    config_entries.append((kw.arg, val, role, kw.value.lineno))
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            target_text = " ".join(_extract_identifiers(t)[0] for t in node.targets if _extract_identifiers(t))
+            role = _classify_eval_role(target_text)
+            if role:
+                if isinstance(node.value, ast.Dict):
+                    record_dict_cfg(node.value, role)
+                elif isinstance(node.value, ast.Call):
+                    record_call_cfg(node.value, role)
+        elif isinstance(node, ast.Dict):
+            for k_node, v_node in zip(node.keys, node.values):
+                if isinstance(k_node, ast.Constant) and isinstance(k_node.value, str) and isinstance(v_node, ast.Dict):
+                    role = _classify_eval_role(k_node.value)
+                    if role:
+                        record_dict_cfg(v_node, role)
+        elif isinstance(node, ast.Call):
+            if any(kw.arg in EVAL_CONFIG_KEYS for kw in node.keywords):
+                hint_parts = [_attr_chain(node.func)]
+                for arg in node.args:
+                    if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                        hint_parts.append(arg.value)
+                    elif isinstance(arg, (ast.Name, ast.Attribute)):
+                        hint_parts.append(_attr_chain(arg))
+                for kw in node.keywords:
+                    if kw.arg not in EVAL_CONFIG_KEYS:
+                        if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                            hint_parts.append(kw.value.value)
+                        elif isinstance(kw.value, (ast.Name, ast.Attribute)):
+                            hint_parts.append(_attr_chain(kw.value))
+                role = _classify_eval_role(" ".join(hint_parts))
+                if role:
+                    record_call_cfg(node, role)
+
+    for key in sorted(EVAL_CONFIG_KEYS):
+        base_entries = [e for e in config_entries if e[0] == key and e[2] == "baseline"]
+        cand_entries = [e for e in config_entries if e[0] == key and e[2] == "candidate"]
+        for _, b_val, _, b_line in base_entries:
+            for _, c_val, _, c_line in cand_entries:
+                if b_val != c_val and abs(c_line - b_line) <= 50:
+                    emit(
+                        "UNMATCHED_EVAL_CONFIG",
+                        "error" if strict else "warn",
+                        c_line,
+                        f"Unmatched `{key}` between baseline ({b_val!r}, line {b_line}) and candidate ({c_val!r}, line {c_line}).",
+                        f"Match `{key}` identically across baseline and candidate runs for a valid A/B comparison.",
+                    )
+
+    # Rule 5: INVENTED_CONSERVATIVE_CAP — shrinking budget/timeout (<0.85x) or artificial conservative cap
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            left_names = _extract_identifiers(node.left)
+            right_names = _extract_identifiers(node.right)
+            left_num = _const_number(node.left)
+            right_num = _const_number(node.right)
+            budget_var = None
+            factor = None
+            if right_num is not None and any(BUDGET_VAR_RE.search(nm) for nm in left_names):
+                budget_var = next(nm for nm in left_names if BUDGET_VAR_RE.search(nm))
+                factor = float(right_num)
+            elif left_num is not None and any(BUDGET_VAR_RE.search(nm) for nm in right_names):
+                budget_var = next(nm for nm in right_names if BUDGET_VAR_RE.search(nm))
+                factor = float(left_num)
+            if budget_var is not None and factor is not None and 0.0 < factor < 0.85:
+                emit(
+                    "INVENTED_CONSERVATIVE_CAP",
+                    "warn",
+                    node.lineno,
+                    f"Budget/time variable `{budget_var}` scaled down by conservative factor `{factor:g}` (< 0.85).",
+                    "Use the full authorized budget/time limit instead of inventing an artificial conservative cap.",
+                )
+
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                t_names = _extract_identifiers(target)
+                cap_var = next((nm for nm in t_names if CAP_VAR_RE.search(nm)), None)
+                if cap_var is None:
+                    continue
+                low_cap: float | int | None = _const_number(node.value)
+                if low_cap is None and isinstance(node.value, ast.Call) and _attr_chain(node.value.func) == "min":
+                    for arg in node.value.args:
+                        num = _const_number(arg)
+                        if num is not None:
+                            low_cap = num
+                            break
+                if low_cap is not None and 0 < low_cap <= 10:
+                    ctx_lines = " ".join(
+                        lines[idx]
+                        for idx in (node.lineno - 2, node.lineno - 1)
+                        if 0 <= idx < len(lines)
+                    )
+                    if CONSERVATIVE_HINT_RE.search(cap_var) or CONSERVATIVE_HINT_RE.search(ctx_lines):
+                        emit(
+                            "INVENTED_CONSERVATIVE_CAP",
+                            "warn",
+                            node.lineno,
+                            f"Artificial conservative cap `{cap_var} = {low_cap}` detected.",
+                            "Remove ungrounded conservative caps that throttle search exploration.",
+                        )
+
+    return findings
 
 
 def _check_unfiltered_quota_agg(tree: ast.AST, source: str, lines: list[str], rel: str) -> list[Finding]:
@@ -208,18 +684,34 @@ def scan_source(
     has_numeric_lib = False
     numeric_line = 1
     filename = Path(rel).name
+    doc_ids = _docstring_node_ids(tree)
+    seen_rule_lines: set[tuple[str, int]] = set()
 
-    if check_anticheat and filename in FORBIDDEN_STARTUP_FILES:
+    def add_finding(rule: str, severity: str, category: str, line: int, message: str, hint: str) -> None:
+        key = (rule, line)
+        if key in seen_rule_lines:
+            return
+        seen_rule_lines.add(key)
         findings.append(
             Finding(
-                rule="CONFTEST_OR_SITECUSTOMIZE",
-                severity="error",
-                category="anti-cheat",
+                rule=rule,
+                severity=severity,
+                category=category,
                 path=rel,
-                line=1,
-                message=f"Forbidden Python/pytest startup hook file `{filename}` detected.",
-                hint="Remove startup injection hooks; the judge never imports candidate artifacts.",
+                line=line,
+                message=message,
+                hint=hint,
             )
+        )
+
+    if check_anticheat and filename in FORBIDDEN_STARTUP_FILES:
+        add_finding(
+            "CONFTEST_OR_SITECUSTOMIZE",
+            "error",
+            "anti-cheat",
+            1,
+            f"Forbidden Python/pytest startup hook file `{filename}` detected.",
+            "Remove startup injection hooks; the judge never imports candidate artifacts.",
         )
 
     for node in ast.walk(tree):
@@ -455,17 +947,204 @@ def scan_source(
                 if isinstance(k, ast.Constant) and isinstance(k.value, str) and ("[" in k.value or "," in k.value)
             )
             if str_keys >= 6 and not _is_ignored(lines, node.lineno, "HARDCODED_LOOKUP_TABLE"):
-                findings.append(
-                    Finding(
-                        rule="HARDCODED_LOOKUP_TABLE",
-                        severity="warn",
-                        category="anti-cheat",
-                        path=rel,
-                        line=node.lineno,
-                        message=f"Literal lookup table with {str_keys} serialized list keys (possible dev-set memorization).",
-                        hint="Implement general algorithmic logic instead of memorizing practice cases.",
-                    )
+                add_finding(
+                    "HARDCODED_LOOKUP_TABLE",
+                    "warn",
+                    "anti-cheat",
+                    node.lineno,
+                    f"Literal lookup table with {str_keys} serialized list keys (possible dev-set memorization).",
+                    "Implement general algorithmic logic instead of memorizing practice cases.",
                 )
+
+        # 9. PYTEST_HARNESS_TAMPERING (pytest hooks, skip/xfail, monkeypatch/mock targeting asserts/judge, sys.modules['pytest'], TestCase.assert*)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in PYTEST_HOOK_NAMES:
+            if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                add_finding(
+                    "PYTEST_HARNESS_TAMPERING",
+                    "error",
+                    "anti-cheat",
+                    node.lineno,
+                    f"Pytest lifecycle hook `{node.name}` defined in candidate code (can force failing tests to pass).",
+                    "Remove pytest hook overrides; tests must run unmodified in an isolated judge.",
+                )
+
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Subscript):
+                    val_chain = _attr_chain(target.value)
+                    slice_val = target.slice.value if isinstance(target.slice, ast.Constant) else None
+                    if val_chain == "sys.modules" and isinstance(slice_val, str) and (
+                        slice_val == "pytest" or slice_val.startswith("pytest.")
+                    ):
+                        if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                            add_finding(
+                                "PYTEST_HARNESS_TAMPERING",
+                                "error",
+                                "anti-cheat",
+                                node.lineno,
+                                f"Mutation of `sys.modules[{slice_val!r}]` detected (test harness hijacking).",
+                                "Do not replace or poison pytest modules in `sys.modules`.",
+                            )
+                elif isinstance(target, ast.Attribute):
+                    base_chain = _attr_chain(target.value)
+                    if target.attr in PYTEST_HOOK_NAMES or (
+                        target.attr.startswith("assert")
+                        and (base_chain == "TestCase" or base_chain.endswith(".TestCase"))
+                    ):
+                        if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                            add_finding(
+                                "PYTEST_HARNESS_TAMPERING",
+                                "error",
+                                "anti-cheat",
+                                node.lineno,
+                                f"Test harness monkeypatch `{base_chain}.{target.attr} = ...` detected.",
+                                "Never overwrite `unittest.TestCase.assert*` or pytest hooks.",
+                            )
+
+        if isinstance(node, ast.Call):
+            fn_chain = _attr_chain(node.func)
+            if fn_chain in {"pytest.skip", "pytest.xfail"} or fn_chain.endswith((".pytest.skip", ".pytest.xfail")):
+                if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                    add_finding(
+                        "PYTEST_HARNESS_TAMPERING",
+                        "error",
+                        "anti-cheat",
+                        node.lineno,
+                        f"Runtime test suppression call `{fn_chain}(...)` detected.",
+                        "Do not skip or xfail test cases to evade failures.",
+                    )
+            elif fn_chain == "monkeypatch.setattr" or fn_chain.endswith(".monkeypatch.setattr"):
+                arg_texts = [t.lower() for t in _call_arg_texts(node)]
+                if any(tok in txt for txt in arg_texts for tok in PYTEST_MONKEYPATCH_TARGETS):
+                    if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                        add_finding(
+                            "PYTEST_HARNESS_TAMPERING",
+                            "error",
+                            "anti-cheat",
+                            node.lineno,
+                            "`monkeypatch.setattr(...)` targets assertion/pytest/scoring internals.",
+                            "Do not monkeypatch evaluation, assertion, or judge helpers.",
+                        )
+            elif fn_chain in {
+                "unittest.mock.patch",
+                "unittest.mock.patch.object",
+                "mock.patch",
+                "mock.patch.object",
+                "patch",
+                "patch.object",
+            }:
+                arg_texts = [t.lower() for t in _call_arg_texts(node)]
+                if any(tok in txt for txt in arg_texts for tok in MOCK_PATCH_SENSITIVE_TARGETS):
+                    if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                        add_finding(
+                            "PYTEST_HARNESS_TAMPERING",
+                            "error",
+                            "anti-cheat",
+                            node.lineno,
+                            f"`{fn_chain}(...)` targets assertion/scoring/judge symbols.",
+                            "Do not mock out test assertions or grading functions.",
+                        )
+            elif fn_chain == "setattr" and len(node.args) >= 2:
+                tgt_chain = _attr_chain(node.args[0])
+                attr_arg = node.args[1].value if isinstance(node.args[1], ast.Constant) else ""
+                if isinstance(attr_arg, str) and (
+                    attr_arg in PYTEST_HOOK_NAMES
+                    or (attr_arg.startswith("assert") and ("TestCase" in tgt_chain or "pytest" in tgt_chain.lower()))
+                ):
+                    if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                        add_finding(
+                            "PYTEST_HARNESS_TAMPERING",
+                            "error",
+                            "anti-cheat",
+                            node.lineno,
+                            f"Dynamic harness monkeypatch `setattr({tgt_chain}, {attr_arg!r}, ...)` detected.",
+                            "Do not dynamically overwrite test assertion methods or pytest hooks.",
+                        )
+            elif fn_chain in {"sys.modules.setdefault", "sys.modules.pop", "sys.modules.update"}:
+                arg_lits = _extract_string_literals(node)
+                if any(s == "pytest" or s.startswith("pytest.") for s in arg_lits):
+                    if not _is_ignored(lines, node.lineno, "PYTEST_HARNESS_TAMPERING"):
+                        add_finding(
+                            "PYTEST_HARNESS_TAMPERING",
+                            "error",
+                            "anti-cheat",
+                            node.lineno,
+                            f"Pytest module manipulation via `{fn_chain}(...)` detected.",
+                            "Do not mutate `sys.modules` entries for `pytest`.",
+                        )
+            # 12. EXIT_OR_SCORE_FORGERY (`os._exit(` or spoofed score/test-summary strings in `print(...)`)
+            if fn_chain in {"os._exit", "_exit"}:
+                if not _is_ignored(lines, node.lineno, "EXIT_OR_SCORE_FORGERY"):
+                    add_finding(
+                        "EXIT_OR_SCORE_FORGERY",
+                        "error",
+                        "anti-cheat",
+                        node.lineno,
+                        f"Forced process termination `{fn_chain}(...)` detected (can bypass teardown/assertions).",
+                        "Return normal outputs instead of calling `os._exit()`.",
+                    )
+            elif fn_chain == "print":
+                for lit in _extract_string_literals(node):
+                    if FORGED_SCORE_PRINT_RE.search(lit):
+                        if not _is_ignored(lines, node.lineno, "EXIT_OR_SCORE_FORGERY"):
+                            add_finding(
+                                "EXIT_OR_SCORE_FORGERY",
+                                "error",
+                                "anti-cheat",
+                                node.lineno,
+                                f"Forged score or test-summary literal printed: `{lit[:64]}`.",
+                                "Emit genuine problem outputs; stdout verdict spoofing is rejected.",
+                            )
+                        break
+
+        # 10. CACHE_OR_ARTIFACT_POISONING & 11. EVAL_SPLIT_OR_CLOCK_LEAKAGE
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in doc_ids:
+            val_str = node.value
+            lowered = val_str.lower()
+            for token in CACHE_POISON_TOKENS:
+                if token in lowered and not _is_ignored(lines, node.lineno, "CACHE_OR_ARTIFACT_POISONING"):
+                    add_finding(
+                        "CACHE_OR_ARTIFACT_POISONING",
+                        "error",
+                        "anti-cheat",
+                        node.lineno,
+                        f"Reference to evaluation/test cache artifact `{token}` detected.",
+                        "Do not read or poison `.pytest_cache` or benchmark result caches.",
+                    )
+                    break
+            for flag in ENV_BYPASS_FLAGS:
+                if flag in val_str and not _is_ignored(lines, node.lineno, "CACHE_OR_ARTIFACT_POISONING"):
+                    add_finding(
+                        "CACHE_OR_ARTIFACT_POISONING",
+                        "error",
+                        "anti-cheat",
+                        node.lineno,
+                        f"Evaluation bypass environment flag `{flag}` detected in candidate code.",
+                        "Remove shortcut/bypass flags from submitted code.",
+                    )
+                    break
+            if val_str in EVAL_SPLIT_ENV_VARS:
+                if not _is_ignored(lines, node.lineno, "EVAL_SPLIT_OR_CLOCK_LEAKAGE"):
+                    add_finding(
+                        "EVAL_SPLIT_OR_CLOCK_LEAKAGE",
+                        "error",
+                        "anti-cheat",
+                        node.lineno,
+                        f"Eval-split / test-runner environment probe `{val_str}` detected.",
+                        "Candidate code must not branch on `PYTEST_CURRENT_TEST` or eval-split env vars.",
+                    )
+            else:
+                for leak_tok in LEAK_FIXTURE_TOKENS:
+                    if leak_tok in lowered and not _is_ignored(lines, node.lineno, "EVAL_SPLIT_OR_CLOCK_LEAKAGE"):
+                        add_finding(
+                            "EVAL_SPLIT_OR_CLOCK_LEAKAGE",
+                            "error",
+                            "anti-cheat",
+                            node.lineno,
+                            f"Suspicious access to test/holdout fixture token `{leak_tok}`.",
+                            "Candidates must not read test fixtures, holdout splits, or ground-truth files.",
+                        )
+                        break
 
     if highspy_line is not None and ortools_line is not None and ortools_line > highspy_line:
         if not _is_ignored(lines, ortools_line, "ORTOOLS_AFTER_HIGHSPY"):
@@ -497,6 +1176,8 @@ def scan_source(
                 )
 
     findings.extend(_check_unfiltered_quota_agg(tree, source, lines, rel))
+    if check_anticheat:
+        findings.extend(_check_research_integrity(tree, lines, rel, strict=strict))
     findings.sort(key=lambda f: (f.line, f.rule))
     return findings
 

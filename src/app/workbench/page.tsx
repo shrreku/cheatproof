@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { ArenaApp } from "@/components/ArenaApp";
 
 export const metadata: Metadata = {
-  title: "Live Workbench — CheatProof Anti-Cheat Sandbox Arena",
+  title: "Live Workbench — CheatProof Guided RSI Studio & Anti-Cheat Arena",
   description:
-    "Interactive anti-cheat workbench: run Honest AI vs. Cheater AI inside Daytona Cloud Linux VMs, toggle <5 ms Supermemory bans, run the 60-attempt anti-luck race, fire 37 live exploits, or test your own Python patch free with no login.",
+    "Interactive anti-cheat workbench: run Guided RSI across Algo Optimization, AI Research Integrity & Meta-RSI Duels, calibrate judges against 8 hostile mutants, scan GitHub PRs, fire 37 live exploits, or test custom Python patches free with no login.",
   alternates: {
     canonical: "/workbench",
   },
@@ -12,9 +12,9 @@ export const metadata: Metadata = {
     type: "website",
     url: "https://cheatproof-sand.vercel.app/workbench",
     siteName: "CheatProof",
-    title: "Live Workbench — CheatProof Anti-Cheat Sandbox Arena",
+    title: "Live Workbench — CheatProof Guided RSI Studio & Anti-Cheat Arena",
     description:
-      "Pit Honest AI vs. Cheater AI in Daytona Cloud Linux VMs, fire 37 live coding-agent exploits, and test your own Python patches with zero signup.",
+      "Run Guided Anti-Cheat RSI loops, calibrate Python judges against 8 hostile mutants, scan PRs for reward hacking, and fire 37 live exploits with zero signup.",
   },
 };
 
@@ -27,7 +27,7 @@ const WORKBENCH_SCHEMA = {
   operatingSystem: "Web",
   browserRequirements: "Requires JavaScript",
   description:
-    "Interactive zero-login anti-cheat workbench for evaluating autonomous coding agents across 3 benchmark arenas, 37 executable Python exploit vectors, <5 ms Supermemory Stage-0 bans, isolated Daytona Cloud Linux VMs, and a REUSE sequential anti-luck promotion gate.",
+    "Interactive zero-login anti-cheat workbench featuring a Guided RSI Studio (Algo Optimization, AI Research Integrity, Meta-RSI Duel), 8-Mutant Judge Calibrator, BYO PR & Research Script Scanner, 37 executable exploit vectors, dual-channel Supermemory recall, isolated Daytona Cloud Linux VMs, and a REUSE sequential anti-luck promotion gate.",
   offers: {
     "@type": "Offer",
     price: "0",
@@ -35,11 +35,14 @@ const WORKBENCH_SCHEMA = {
     description: "Free public sandbox with no login or credit card required.",
   },
   featureList: [
-    "Live Honest AI vs. Cheater AI Face-Off Arena with smoking-gun code spotlights",
-    "Supermemory Cloud ON/OFF toggle demonstrating <5 ms repeat-cheat Stage-0 bans",
+    "Guided RSI Studio across Algorithm Optimization, AI Research Integrity, and Meta-RSI Improver Duels (E0 vs E1) with SVG trajectory plots & SHA-256 Claims-to-Receipts",
+    "8-Probe Hostile Mutant Judge Calibrator certifying custom Python evaluators before autonomous loops",
+    "Live Honest AI vs. Cheater AI Face-Off Arena with Deterministic and Live LLM contender modes",
+    "BYO GitHub PR / Repo / Unified Diff & Research Script Reward-Hacking Scanner with Mastra 3-step audit",
+    "Live-reproducible SWE-bench Real-World Reward-Hacking Spotlights with SHA-256 receipts",
+    "Dual-Channel Supermemory (threat signatures + voted idioms with reopening conditions) & <5 ms Stage-0 bans",
     "60-attempt interactive Monte Carlo anti-luck race (Normal Grading vs. CheatProof REUSE)",
-    "37 live executable Python exploit vectors (V01-V37) with 5-vector live sweep",
-    "Custom Python patch & exploit verifier inside isolated Daytona Cloud Linux VMs",
+    "37 live executable Python exploit vectors (V01-V37) & Zero-Config CLI (npx cheatproof verify, scan-pr, audit-judge, rsi-run, gate, init-action)",
   ],
 };
 

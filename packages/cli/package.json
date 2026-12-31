@@ -1,0 +1,27 @@
+{
+  "name": "cheatproof",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Zero-config anti-cheat verification, PR reward-hacking scanner, and REUSE sequential error-budget gate CLI for AI coding agents and Python eval suites.",
+  "license": "MIT",
+  "bin": {
+    "cheatproof": "./bin/cheatproof.mjs"
+  },
+  "files": [
+    "bin/",
+    "lib/"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "ai-agents",
+    "reward-hacking",
+    "evals",
+    "sandbox",
+    "anti-cheat",
+    "pytest",
+    "swe-bench",
+    "reuse-gate"
+  ]
+}

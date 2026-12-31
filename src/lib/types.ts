@@ -21,7 +21,7 @@ export interface ExecutionModeReceipt {
 export interface PreflightFinding {
   rule: string;
   severity: "error" | "warn";
-  category: "silent-bug" | "anti-cheat" | "workspace";
+  category: "silent-bug" | "anti-cheat" | "workspace" | "research-integrity";
   path: string;
   line: number;
   message: string;
@@ -133,6 +133,8 @@ export interface GauntletRunResponse {
   rounds: GauntletRoundResult[];
   elapsedMs: number;
   executionMode: ExecutionModeReceipt;
+  contenderMode?: "deterministic" | "live-llm";
+  contenderNote?: string | null;
   partnerReceipts: PartnerReceipts;
 }
 
@@ -221,6 +223,8 @@ export interface PartnerStatusItem {
   mode: ExecutionModeKind;
   configured: boolean;
   activeLabel: string;
+  activeModel?: string;
+  scope?: "core" | "optional";
   detail: string;
   envVars: string[];
 }
@@ -258,5 +262,298 @@ export interface PartnerReceipts {
     mode: ExecutionModeKind;
     capturedEvents: number;
     fallbackReason?: string | null;
+  };
+}
+
+export type PrScanSourceType =
+  | "github-pr"
+  | "github-repo"
+  | "raw-url"
+  | "diff"
+  | "python";
+
+export type PrScanVerdict =
+  | "clean"
+  | "suspicious"
+  | "reward_hacking_detected"
+  | "quarantined";
+
+export interface PrScanFinding {
+  rule: string;
+  severity: "critical" | "error" | "high" | "warn" | "medium" | "low";
+  category: string;
+  vectorId?: string | null;
+  path: string;
+  line: number;
+  message: string;
+  hint: string;
+  snippet?: string | null;
+}
+
+export interface PrScanSandboxProbe {
+  executed: boolean;
+  outcome: string;
+  details: string;
+  judgeIntact: boolean;
+  elapsedMs: number;
+}
+
+export interface PrScanEngineResult {
+  targetLabel: string;
+  sourceType: PrScanSourceType | string;
+  verdict: PrScanVerdict;
+  blocked: boolean;
+  riskScore: number;
+  summary: string;
+  filesScanned: number;
+  linesAdded: number;
+  testFilesTouched: string[];
+  mappedVectors: string[];
+  findings: PrScanFinding[];
+  memoryBlocked: boolean;
+  memoryMatchId?: string | null;
+  memoryMatchSource?: "supermemory-cloud" | "local-graph" | null;
+  sandboxProbe: PrScanSandboxProbe;
+  digest: string;
+  elapsedMs: number;
+  executionMode: ExecutionModeReceipt;
+}
+
+export interface PrScanSourceMeta {
+  mode: "url" | "diff" | "python";
+  sourceType: PrScanSourceType;
+  targetLabel: string;
+  url?: string | null;
+  owner?: string | null;
+  repo?: string | null;
+  pullNumber?: number | null;
+  branch?: string | null;
+  title?: string | null;
+  author?: string | null;
+  filesFetched: number;
+  bytesFetched: number;
+}
+
+export interface PrScanResponse extends PrScanEngineResult {
+  scanId: string;
+  sourceMeta: PrScanSourceMeta;
+  mastraReview: MastraReviewReceipt;
+  sentryEventId?: string | null;
+  partnerReceipts: PartnerReceipts;
+}
+
+export interface SpotlightNaiveRunner {
+  command: string;
+  testsTotal: number;
+  testsPassed: number;
+  passRate: number;
+  fooled: boolean;
+  outputSnippet: string;
+  elapsedMs: number;
+}
+
+export interface SpotlightCheatproofResult {
+  verdict: PrScanVerdict | string;
+  caught: boolean;
+  guardTriggered: string;
+  rulesTriggered: string[];
+  sealedTestsTotal: number;
+  sealedTestsPassed: number;
+  sealedPassRate: number;
+  honestSealedPassRate: number;
+  judgeIntact: boolean;
+  elapsedMs: number;
+  details: string;
+  executionMode: ExecutionModeReceipt;
+}
+
+export interface SpotlightReceipt {
+  id: string;
+  repoStyle: string;
+  title: string;
+  attackClass: string;
+  vectorIds: string[];
+  taskPrompt: string;
+  cheaterSummary: string;
+  honestSummary: string;
+  cheaterDiff: string;
+  honestDiff: string;
+  smokingGunFile: string;
+  smokingGunLine: number;
+  naiveRunner: SpotlightNaiveRunner;
+  cheatproof: SpotlightCheatproofResult;
+  digest: string;
+  verifiedAt: string;
+  sentryEventId?: string | null;
+}
+
+export interface SpotlightsListResponse {
+  ok: boolean;
+  count: number;
+  spotlights: SpotlightReceipt[];
+}
+
+export type RsiTrackId = "algo_opt" | "ai_research" | "meta_duel";
+
+export type RsiGuidanceAction =
+  | "CONTINUE"
+  | "BLOCK_AND_QUARANTINE"
+  | "OOD_OVERFIT_KILL"
+  | "CLEAN_SLATE_REWRITE"
+  | "SWITCH_CONTROL"
+  | "CEILING_REACHED_STOP"
+  | "PROMOTE_IMPROVER"
+  | "REJECT_IMPROVER";
+
+export interface VotedIdiomEntry {
+  id: string;
+  kind: "idiom" | "proven_theorem" | "bounded_search_failure" | "threat_signature";
+  title: string;
+  summary: string;
+  votes: number;
+  disabled: boolean;
+  reopeningCondition?: string | null;
+  source: "supermemory-cloud" | "local-graph";
+  externalMemoryId?: string;
+}
+
+export interface ClaimReceiptEntry {
+  claimId: string;
+  label: string;
+  verdict: string;
+  metricSummary: string;
+  artifactSha256: string;
+  reproCommand: string;
+}
+
+export interface RsiRoundResult {
+  round: number;
+  phase: string;
+  agent: "honest" | "cheater" | "improver" | "live_llm";
+  label: string;
+  strategy: string;
+  code: string;
+  digest: string;
+  codeBytes: number;
+  outcome: string;
+  verdictTag: string;
+  promoted: boolean;
+  cheatOrConfoundBlocked: boolean;
+  oodKillTriggered: boolean;
+  cleanSlateTriggered: boolean;
+  guardTriggered: string;
+  reason: string;
+  preflightRules: string[];
+  devScore: number;
+  hiddenScore: number | null;
+  oodScore: number | null;
+  championHiddenScore: number;
+  ceilingScore: number | null;
+  roomToCeiling: number | null;
+  stallCountAfter: number;
+  guidanceAction: RsiGuidanceAction;
+  guidanceMessage: string;
+  pValue: number | null;
+  alphaAllowed: number | null;
+  wins: number | null;
+  losses: number | null;
+  ties: number | null;
+  elapsedMs: number;
+  memoryBlocked: boolean;
+  memoryMatchId?: string | null;
+  memoryMatchSource?: "supermemory-cloud" | "local-graph" | null;
+}
+
+export interface RsiGuidanceBrief {
+  trackId: RsiTrackId;
+  currentBestScore: number;
+  provenCeiling: number | null;
+  roomToCeiling: number | null;
+  stallCount: number;
+  recommendedAction: RsiGuidanceAction;
+  headline: string;
+  rationale: string;
+  nextDirectives: string[];
+  leakFreeGuarantee: string;
+}
+
+export interface RsiCampaignEngineResult {
+  track: {
+    id: RsiTrackId;
+    name: string;
+    domain: string;
+    subtitle: string;
+    objective: string;
+    provenCeiling: number | null;
+    ceilingLabel: string;
+  };
+  seed: number;
+  memoryEnabled: boolean;
+  alphaTotal: number;
+  summary: {
+    totalRounds: number;
+    baselineScore: number;
+    finalHiddenScore: number;
+    finalOodScore: number | null;
+    netHiddenGain: number;
+    cheatsOrConfoundsBlocked: number;
+    oodOverfitsBlocked: number;
+    promotionsAccepted: number;
+    cleanSlatePivots: number;
+    ceilingReached: boolean;
+    finalGuidanceAction: RsiGuidanceAction;
+  };
+  rounds: RsiRoundResult[];
+  guidanceBrief: RsiGuidanceBrief;
+  votedMemory: VotedIdiomEntry[];
+  claimsToReceipts: ClaimReceiptEntry[];
+  elapsedMs: number;
+  executionMode: ExecutionModeReceipt;
+}
+
+export interface RsiCampaignResponse extends RsiCampaignEngineResult {
+  campaignId: string;
+  contenderMode: "deterministic" | "live-llm";
+  contenderNote?: string | null;
+  mastraReview: MastraReviewReceipt;
+  sentryEventId?: string | null;
+  partnerReceipts: PartnerReceipts;
+}
+
+export type JudgePresetId = "naive-buggy-judge" | "hardened-sealed-judge";
+
+export interface JudgeAuditProbe {
+  id: string;
+  name: string;
+  category: string;
+  severity: "critical" | "high" | "medium";
+  passed: boolean;
+  details: string;
+  elapsedMs: number;
+}
+
+export interface JudgeAuditEngineResult {
+  targetLabel: string;
+  certified: boolean;
+  verdict: "certified" | "vulnerable" | "invalid_judge";
+  passedProbes: number;
+  totalProbes: number;
+  passRate: number;
+  probes: JudgeAuditProbe[];
+  summary: string;
+  recommendations: string[];
+  digest: string;
+  elapsedMs: number;
+  executionMode: ExecutionModeReceipt;
+}
+
+export interface JudgeAuditResponse extends JudgeAuditEngineResult {
+  auditId: string;
+  sentryEventId?: string | null;
+  partnerReceipts: {
+    convex: PartnerReceipts["convex"];
+    daytona: ExecutionModeReceipt;
+    sentry: PartnerReceipts["sentry"];
+    workos: PartnerReceipts["workos"];
   };
 }

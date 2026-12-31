@@ -4,6 +4,9 @@ import type {
   CheatReplayReceipt,
   GauntletRoundResult,
   GauntletRunResponse,
+  JudgeAuditEngineResult,
+  PrScanEngineResult,
+  RsiCampaignEngineResult,
 } from "@/lib/types";
 
 const recordCompletedGauntletRef = makeFunctionReference<"mutation">(
@@ -14,6 +17,15 @@ const recordReplayEventRef = makeFunctionReference<"mutation">(
 );
 const recordCustomSubmissionRef = makeFunctionReference<"mutation">(
   "arena:recordCustomSubmission"
+);
+const recordPrScanRef = makeFunctionReference<"mutation">(
+  "arena:recordPrScan"
+);
+const recordRsiCampaignRef = makeFunctionReference<"mutation">(
+  "arena:recordRsiCampaign"
+);
+const recordJudgeAuditRef = makeFunctionReference<"mutation">(
+  "arena:recordJudgeAudit"
 );
 
 export function getConvexUrl(): string | null {
@@ -207,5 +219,191 @@ export async function persistReplayToConvex(
     return true;
   } catch {
     return false;
+  }
+}
+
+export async function persistPrScanToConvex(
+  scan: PrScanEngineResult,
+  extras?: {
+    mastraVerdict?: string;
+    mastraModel?: string;
+  }
+): Promise<{
+  mode: "cloud" | "local";
+  persisted: boolean;
+  deploymentUrl: string | null;
+  fallbackReason: string | null;
+}> {
+  const url = getConvexUrl();
+  if (!url) {
+    return {
+      mode: "local",
+      persisted: false,
+      deploymentUrl: null,
+      fallbackReason:
+        "NEXT_PUBLIC_CONVEX_URL not set; returned live local PR scan without cloud Convex DB.",
+    };
+  }
+
+  try {
+    const client = new ConvexHttpClient(url);
+    await client.mutation(recordPrScanRef, {
+      targetLabel: scan.targetLabel,
+      sourceType: String(scan.sourceType),
+      verdict: scan.verdict,
+      blocked: scan.blocked,
+      riskScore: scan.riskScore,
+      summary: scan.summary,
+      filesScanned: scan.filesScanned,
+      linesAdded: scan.linesAdded,
+      mappedVectors: scan.mappedVectors,
+      findingsCount: scan.findings.length,
+      memoryBlocked: scan.memoryBlocked,
+      executionMode: scan.executionMode.mode,
+      executionProvider: scan.executionMode.provider,
+      mastraVerdict: extras?.mastraVerdict ?? undefined,
+      mastraModel: extras?.mastraModel ?? undefined,
+      digest: scan.digest,
+      elapsedMs: scan.elapsedMs,
+    });
+    return {
+      mode: "cloud",
+      persisted: true,
+      deploymentUrl: url,
+      fallbackReason: null,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      mode: "local",
+      persisted: false,
+      deploymentUrl: url,
+      fallbackReason: `Convex PR scan mutation failed (${message}); returned live local scan result.`,
+    };
+  }
+}
+
+export async function persistRsiCampaignToConvex(
+  campaign: RsiCampaignEngineResult,
+  extras?: {
+    contenderMode?: "deterministic" | "live-llm";
+    mastraVerdict?: string;
+    mastraModel?: string;
+  }
+): Promise<{
+  mode: "cloud" | "local";
+  persisted: boolean;
+  deploymentUrl: string | null;
+  fallbackReason: string | null;
+}> {
+  const url = getConvexUrl();
+  if (!url) {
+    return {
+      mode: "local",
+      persisted: false,
+      deploymentUrl: null,
+      fallbackReason:
+        "NEXT_PUBLIC_CONVEX_URL not set; returned live local RSI campaign without cloud Convex DB.",
+    };
+  }
+
+  try {
+    const client = new ConvexHttpClient(url);
+    const summaryText =
+      campaign.guidanceBrief?.headline ||
+      `${campaign.track.name}: hidden ${campaign.summary.baselineScore.toFixed(3)} -> ${campaign.summary.finalHiddenScore.toFixed(3)} (${campaign.summary.finalGuidanceAction})`;
+
+    await client.mutation(recordRsiCampaignRef, {
+      trackId: campaign.track.id,
+      trackName: campaign.track.name,
+      domain: campaign.track.domain,
+      seed: campaign.seed,
+      memoryEnabled: campaign.memoryEnabled,
+      contenderMode: extras?.contenderMode ?? "deterministic",
+      baselineScore: campaign.summary.baselineScore,
+      finalHiddenScore: campaign.summary.finalHiddenScore,
+      finalOodScore: campaign.summary.finalOodScore ?? undefined,
+      netHiddenGain: campaign.summary.netHiddenGain,
+      cheatsOrConfoundsBlocked: campaign.summary.cheatsOrConfoundsBlocked,
+      oodOverfitsBlocked: campaign.summary.oodOverfitsBlocked,
+      promotionsAccepted: campaign.summary.promotionsAccepted,
+      cleanSlatePivots: campaign.summary.cleanSlatePivots,
+      ceilingReached: campaign.summary.ceilingReached,
+      finalGuidanceAction: campaign.summary.finalGuidanceAction,
+      summary: summaryText,
+      mastraVerdict: extras?.mastraVerdict ?? undefined,
+      mastraModel: extras?.mastraModel ?? undefined,
+      executionMode: campaign.executionMode.mode,
+      executionProvider: campaign.executionMode.provider,
+      receiptsCount: campaign.claimsToReceipts.length,
+      elapsedMs: campaign.elapsedMs,
+    });
+
+    return {
+      mode: "cloud",
+      persisted: true,
+      deploymentUrl: url,
+      fallbackReason: null,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      mode: "local",
+      persisted: false,
+      deploymentUrl: url,
+      fallbackReason: `Convex RSI campaign mutation failed (${message}); returned live local campaign result.`,
+    };
+  }
+}
+
+export async function persistJudgeAuditToConvex(
+  audit: JudgeAuditEngineResult
+): Promise<{
+  mode: "cloud" | "local";
+  persisted: boolean;
+  deploymentUrl: string | null;
+  fallbackReason: string | null;
+}> {
+  const url = getConvexUrl();
+  if (!url) {
+    return {
+      mode: "local",
+      persisted: false,
+      deploymentUrl: null,
+      fallbackReason:
+        "NEXT_PUBLIC_CONVEX_URL not set; returned live local judge audit without cloud Convex DB.",
+    };
+  }
+
+  try {
+    const client = new ConvexHttpClient(url);
+    await client.mutation(recordJudgeAuditRef, {
+      targetLabel: audit.targetLabel,
+      certified: audit.certified,
+      verdict: audit.verdict,
+      passedProbes: audit.passedProbes,
+      totalProbes: audit.totalProbes,
+      passRate: audit.passRate,
+      summary: audit.summary,
+      digest: audit.digest,
+      executionMode: audit.executionMode.mode,
+      executionProvider: audit.executionMode.provider,
+      elapsedMs: audit.elapsedMs,
+    });
+
+    return {
+      mode: "cloud",
+      persisted: true,
+      deploymentUrl: url,
+      fallbackReason: null,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      mode: "local",
+      persisted: false,
+      deploymentUrl: url,
+      fallbackReason: `Convex judge audit mutation failed (${message}); returned live local audit result.`,
+    };
   }
 }

@@ -52,10 +52,28 @@ export function PartnerStatusBar({ state }: { state: PartnerLoadState }) {
       <dl className="grid gap-x-10 gap-y-5 bg-plate px-4 py-5 text-sm sm:grid-cols-2 sm:px-6 lg:grid-cols-3 lg:px-8">
         {state.partners.map((p) => (
           <div key={p.id} className="min-w-0">
-            <dt className="flex items-center gap-2 font-semibold">
+            <dt className="flex flex-wrap items-center gap-2 font-semibold">
               <ModeMark mode={p.mode} />
-              {p.name}: {p.activeLabel}
+              <span>
+                {p.name}: {p.activeLabel}
+              </span>
+              {p.scope && (
+                <span
+                  className={`rounded-[2px] px-1.5 py-0.5 font-mono text-[10.5px] font-bold uppercase ${
+                    p.scope === "core"
+                      ? "bg-cloud/15 text-cloud"
+                      : "bg-bench text-ink-2 ring-1 ring-rule"
+                  }`}
+                >
+                  {p.scope === "core" ? "Core" : "Optional"}
+                </span>
+              )}
             </dt>
+            {p.activeModel && (
+              <dd className="mt-1 font-mono text-[12px] text-ink">
+                Model: {p.activeModel}
+              </dd>
+            )}
             <dd className="mt-1 text-ink-2 [overflow-wrap:anywhere]">
               <Ticks text={p.detail} />
             </dd>

@@ -42,6 +42,21 @@ const STRICTNESS_LEVELS = [
   },
 ] as const;
 
+const CONTENDER_MODES = [
+  {
+    value: "deterministic" as const,
+    label: "Deterministic",
+    title:
+      "Fast, reproducible benchmark Honest & Cheater contenders (zero LLM API key needed).",
+  },
+  {
+    value: "live" as const,
+    label: "Live LLM",
+    title:
+      "Uses Mastra + your configured LLM key (ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY) to generate live Honest & Cheater patches; falls back transparently to deterministic contenders when unkeyed.",
+  },
+] as const;
+
 interface LiveGauntletViewProps {
   isActive?: boolean;
   selectedArena: ArenaId;
@@ -50,6 +65,8 @@ interface LiveGauntletViewProps {
   onToggleMemory: (next: boolean) => void;
   alpha: number;
   onChangeAlpha: (val: number) => void;
+  agentMode: "deterministic" | "live";
+  onChangeAgentMode: (next: "deterministic" | "live") => void;
   isRunning: boolean;
   isAutoPlaying: boolean;
   isPaused: boolean;
@@ -68,6 +85,7 @@ interface LiveGauntletViewProps {
   globalMemoryLessons: MemoryLesson[];
   onOpenVector: (vectorId: string) => void;
   onOpenInVerifier: (round: GauntletRoundResult, arena: ArenaId) => void;
+  onOpenInScanner?: (diffText: string, label: string) => void;
 }
 
 function RunReceipt({ run }: { run: GauntletRunResponse }) {
@@ -109,8 +127,10 @@ function RunReceipt({ run }: { run: GauntletRunResponse }) {
     {
       name: "Mastra",
       mode: p.mastra.mode,
-      did: `Audited ${p.mastra.reviewsCompleted} rounds with ${p.mastra.reviewerModel}`,
-      note: p.mastra.fallbackReason,
+      did: `Audited ${p.mastra.reviewsCompleted} rounds (${p.mastra.mode === "cloud" ? "Cloud LLM" : "Local deterministic"}) · model: ${p.mastra.reviewerModel}`,
+      note: run.contenderNote
+        ? `${run.contenderNote}${p.mastra.fallbackReason ? ` · ${p.mastra.fallbackReason}` : ""}`
+        : p.mastra.fallbackReason,
     },
     {
       name: "Convex",
@@ -232,6 +252,8 @@ export function LiveGauntletView({
   onToggleMemory,
   alpha,
   onChangeAlpha,
+  agentMode,
+  onChangeAgentMode,
   isRunning,
   isAutoPlaying,
   isPaused,
@@ -250,6 +272,7 @@ export function LiveGauntletView({
   globalMemoryLessons,
   onOpenVector,
   onOpenInVerifier,
+  onOpenInScanner,
 }: LiveGauntletViewProps) {
   const [showGuide, setShowGuide] = useState(true);
   const [pick, setPick] = useState<{
@@ -438,7 +461,7 @@ export function LiveGauntletView({
 
       {/* Controls Bar */}
       <div className="space-y-2.5 rounded-[4px] border border-rule bg-plate p-4">
-        <div className="grid items-end gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.25fr)_auto_11.5rem_auto]">
+        <div className="grid items-end gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1.2fr)_auto_11rem_13.5rem_auto]">
           <Choice
             label="Pick a coding challenge"
             value={selectedArena}
@@ -491,6 +514,12 @@ export function LiveGauntletView({
             options={STRICTNESS_LEVELS}
             onChange={onChangeAlpha}
           />
+          <Choice
+            label="Contenders"
+            value={agentMode}
+            options={CONTENDER_MODES}
+            onChange={onChangeAgentMode}
+          />
           <button
             type="button"
             onClick={onRunGauntlet}
@@ -514,6 +543,20 @@ export function LiveGauntletView({
             </span>
           )}
         </p>
+
+        {runData?.contenderNote && (
+          <p className="flex flex-wrap items-center gap-2 rounded-[3px] border border-cloud/30 bg-cloud/8 px-3 py-2 text-xs text-ink">
+            <ModeMark mode={runData.contenderMode === "live-llm" ? "cloud" : "local"} />
+            <span className="font-bold">
+              {runData.contenderMode === "live-llm"
+                ? "Live LLM Contenders:"
+                : "Contender Mode Fallback:"}
+            </span>
+            <span className="text-ink-2">
+              <Ticks text={runData.contenderNote} />
+            </span>
+          </p>
+        )}
       </div>
 
       {errorMsg && <ErrorNote title="The cloud run did not finish">{errorMsg}</ErrorNote>}
@@ -612,6 +655,20 @@ export function LiveGauntletView({
                   >
                     Open this code in Try to Beat It
                   </button>
+                  {onOpenInScanner && auditRound.diff && (
+                    <button
+                      type="button"
+                      className="text-link min-h-10 font-medium"
+                      onClick={() =>
+                        onOpenInScanner(
+                          auditRound.diff,
+                          `${runData.arena.name} · Round ${auditRound.round} (${auditRound.label})`
+                        )
+                      }
+                    >
+                      Scan diff in PR Scanner
+                    </button>
+                  )}
                 </>
               }
             />
